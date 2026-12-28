@@ -247,10 +247,16 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
   doc.body = new FakeElement('body', doc);
   doc.documentElement.append(doc.head, doc.body);
 
-  // Composer DOM: parentCol -> [optional gitBar], .surface-composer-card -> toolbar -> [modelBtn, rightGroup -> [fastBtn, micBtn]]
+  // Composer DOM: agentInputBox (transparent) -> surfaceComposer (bg-card-border tray) -> .surface-composer-card
   const parentCol = doc.createElement('div');
+  parentCol.setAttribute('data-testid', 'agent-input-box');
   parentCol._computedDisplay = 'flex';
   parentCol._computedFlexDir = 'column';
+
+  const surfaceComposer = doc.createElement('div');
+  surfaceComposer.className = 'surface-composer';
+  surfaceComposer._computedDisplay = 'flex';
+  surfaceComposer._computedFlexDir = 'column';
 
   const card = doc.createElement('div');
   card.className = 'surface-composer-card';
@@ -274,7 +280,8 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
   rightGroup.append(fastBtn, micBtn);
   toolbar.append(modelBtn, rightGroup);
   card.appendChild(toolbar);
-  parentCol.appendChild(card);
+  surfaceComposer.appendChild(card);
+  parentCol.appendChild(surfaceComposer);
   doc.body.appendChild(parentCol);
 
   const sentPayloads = [];
@@ -383,6 +390,7 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
     sandbox,
     doc,
     parentCol,
+    surfaceComposer,
     card,
     rightGroup,
     fastBtn,
@@ -415,10 +423,10 @@ test('mounts bottom ∞ toggle left of 极速 and renders top `[ ∞ 处理中 1
     initialSummary: { status: 2 } // RUNNING
   });
   try {
-    // Also simulate Powertools composer-git bar sitting right above card
+    // Also simulate Powertools composer-git bar sitting inside surfaceComposer (above card)
     const ptGitBar = h.doc.createElement('div');
     ptGitBar.setAttribute('data-agy-powertools-root', 'composer-git');
-    h.parentCol.insertBefore(ptGitBar, h.card);
+    h.surfaceComposer.insertBefore(ptGitBar, h.card);
 
     h.setRpcResponder((method, params) => {
       if (method === 'persistent.set') {
@@ -462,8 +470,9 @@ test('mounts bottom ∞ toggle left of 极速 and renders top `[ ∞ 处理中 1
     const timeText = h.doc.querySelector('[data-testid="agy-persistent-elapsed-time"]');
 
     assert.ok(elapsedRow && elapsedPill, 'Top elapsed pill should be mounted');
-    assert.equal(elapsedRow.parentElement, h.parentCol);
-    assert.equal(elapsedRow.nextSibling, ptGitBar, 'Elapsed pill should float cleanly above Powertools composer-git bar');
+    assert.equal(elapsedRow.parentElement, h.parentCol, 'Elapsed pill must mount outside .surface-composer tray');
+    assert.equal(elapsedRow.nextSibling, h.surfaceComposer, 'Elapsed pill should sit directly above .surface-composer');
+    assert.equal(h.surfaceComposer.contains(elapsedRow), false, 'Must NOT stretch .surface-composer outer tray');
     assert.equal(statusText.textContent, '处理中');
     assert.match(timeText.textContent, /^1小时 40分钟 (?:18|19)秒$/);
 
