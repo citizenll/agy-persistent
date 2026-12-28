@@ -1,0 +1,17 @@
+{
+  "name": "agy-persistent",
+  "version": "1.0.0",
+  "private": false,
+  "description": "Standalone Codex-grade Persistent Mode for Antigravity 2.0 with live elapsed timer pill, 24h rolling budget, adversarial completion audit, and background hot-updates.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build:release": "node scripts/build-release.mjs",
+    "install:local": "node scripts/install.mjs",
+    "uninstall:local": "node scripts/uninstall.mjs"
+  }
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="28" y1="24" x2="228" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4C1D95"/>
+      <stop offset="52%" stop-color="#6D28D9"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="loop" x1="56" y1="92" x2="200" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="50%" stop-color="#F3E8FF"/>
+      <stop offset="100%" stop-color="#DDD6FE"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="208" height="208" rx="52" fill="url(#bg)"/>
+  <circle cx="66" cy="68" r="3" fill="#EDE9FE" fill-opacity="0.75"/>
+  <circle cx="192" cy="76" r="2.4" fill="#EDE9FE" fill-opacity="0.65"/>
+  <circle cx="182" cy="186" r="3.2" fill="#EDE9FE" fill-opacity="0.7"/>
+  <circle cx="78" cy="184" r="2.2" fill="#EDE9FE" fill-opacity="0.55"/>
+  <path d="M174.5 96C207 96 207 160 174.5 160C141.5 160 114.5 96 81.5 96C49 96 49 160 81.5 160C114.5 160 141.5 96 174.5 96Z"
+        stroke="url(#loop)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

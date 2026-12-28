@@ -1,0 +1,21 @@
+{
+  "name": "agy-persistent",
+  "displayName": "Agy Persistent",
+  "version": "1.0.0",
+  "description": "Standalone Codex-style Persistent Mode (∞) for Antigravity: composer ∞ toggle, floating live elapsed timer pill above input, 24h auto-renewing budget, Stop-hook adversarial completion & playtest audit, and zero-restart hot updates.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "citizenll",
+    "url": "https://github.com/citizenll"
+  },
+  "homepage": "https://github.com/citizenll/agy-persistent",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/citizenll/agy-persistent"
+  },
+  "suggestedPrompts": [
+    "Build an interactive web game and iteratively playtest and polish visuals across multiple rounds",
+    "Refactor this module end-to-end and keep verifying edge cases until every test passes",
+    "Monitor and drive this multi-stage engineering task to verified completion"
+  ]
+}

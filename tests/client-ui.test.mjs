@@ -1,0 +1,592 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const CLIENT_UI_SOURCE = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'client-ui.js'),
+  'utf8'
+);
+
+class FakeElement {
+  constructor(tagName = 'div', ownerDocument = null) {
+    this.tagName = String(tagName).toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.parentNode = null;
+    this.childNodes = [];
+    this.attributes = new Map();
+    this.dataset = {};
+    this.style = {};
+    this.className = '';
+    this.id = '';
+    this.disabled = false;
+    this.hidden = false;
+    this._textContent = '';
+    this.listeners = new Map();
+  }
+
+  get parentElement() {
+    return this.parentNode;
+  }
+
+  get firstChild() {
+    return this.childNodes[0] || null;
+  }
+
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 ? (this.parentNode.childNodes[idx + 1] || null) : null;
+  }
+
+  get previousElementSibling() {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+  }
+
+  get isConnected() {
+    let cur = this;
+    while (cur) {
+      if (cur === this.ownerDocument?.documentElement) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  get textContent() {
+    if (this.childNodes.length === 0) return this._textContent;
+    return this.childNodes.map(c => c.textContent).join('');
+  }
+
+  set textContent(val) {
+    this.childNodes = [];
+    this._textContent = String(val ?? '');
+  }
+
+  setAttribute(name, value) {
+    const str = String(value);
+    this.attributes.set(name, str);
+    if (name === 'id') this.id = str;
+    if (name === 'class') this.className = str;
+    if (name.startsWith('data-')) {
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = str;
+    }
+  }
+
+  getAttribute(name) {
+    return this.attributes.has(name) ? this.attributes.get(name) : null;
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name);
+    if (name.startsWith('data-')) {
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      delete this.dataset[camel];
+    }
+  }
+
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(n);
+  }
+
+  insertBefore(node, refNode) {
+    if (!refNode) return this.appendChild(node);
+    const idx = this.childNodes.indexOf(refNode);
+    if (idx < 0) return this.appendChild(node);
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    this.childNodes.splice(idx, 0, node);
+    return node;
+  }
+
+  removeChild(child) {
+    const idx = this.childNodes.indexOf(child);
+    if (idx >= 0) {
+      this.childNodes.splice(idx, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  }
+
+  contains(other) {
+    let cur = other;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  matches(selector) {
+    return selector.split(',').map(s => s.trim()).filter(Boolean).some(part => matchSingleSelector(this, part));
+  }
+
+  closest(selector) {
+    let cur = this;
+    while (cur) {
+      if (cur.matches?.(selector)) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector) {
+    const out = [];
+    const visit = node => {
+      for (const child of node.childNodes) {
+        if (child.matches?.(selector)) out.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return out;
+  }
+
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+
+  getBoundingClientRect() {
+    return { left: 600, top: 500, right: 628, bottom: 528, width: 28, height: 28 };
+  }
+
+  addEventListener(type, fn) {
+    const list = this.listeners.get(type) || [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type, fn) {
+    const list = this.listeners.get(type) || [];
+    this.listeners.set(type, list.filter(item => item !== fn));
+  }
+
+  dispatchEvent(type, extra = {}) {
+    const event = {
+      type,
+      target: this,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+      ...extra
+    };
+    for (const fn of this.listeners.get(type) || []) fn(event);
+    return event;
+  }
+}
+
+function matchSingleSelector(el, sel) {
+  if (sel.startsWith('.')) {
+    const cls = sel.slice(1);
+    return String(el.className || '').split(/\s+/).includes(cls);
+  }
+  if (sel.startsWith('#')) return el.id === sel.slice(1);
+  // Support tag[attr="val"] or [attr="val"] or [attr*="val" i] or bare [attr]
+  const tagMatch = sel.match(/^([a-zA-Z0-9_-]+)?(\[.+\])$/);
+  if (tagMatch) {
+    if (tagMatch[1] && el.tagName !== tagMatch[1].toUpperCase()) return false;
+    const attrExprs = [...tagMatch[2].matchAll(/\[([a-zA-Z0-9_:-]+)(?:([*^$]?=)"([^"]*)"(?:\s+i)?)?\]/g)];
+    if (!attrExprs.length) return false;
+    return attrExprs.every(m => {
+      const attrName = m[1];
+      const op = m[2];
+      const expected = m[3];
+      const actual = el.getAttribute(attrName);
+      if (actual === null) return false;
+      if (!op) return true;
+      const caseInsensitive = /\s+i\]$/.test(m[0]);
+      const a = caseInsensitive ? actual.toLowerCase() : actual;
+      const b = caseInsensitive ? expected.toLowerCase() : expected;
+      if (op === '=') return a === b;
+      if (op === '*=') return a.includes(b);
+      return false;
+    });
+  }
+  return el.tagName === sel.toUpperCase();
+}
+
+function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c/conv-123' } = {}) {
+  const doc = {
+    documentElement: null,
+    head: null,
+    body: null,
+    listeners: new Map(),
+    createElement(tag) { return new FakeElement(tag, doc); },
+    createElementNS(_ns, tag) { return new FakeElement(tag, doc); },
+    getElementById(id) { return doc.documentElement.querySelector(`#${id}`); },
+    querySelector(sel) { return doc.documentElement.querySelector(sel); },
+    querySelectorAll(sel) { return doc.documentElement.querySelectorAll(sel); },
+    addEventListener(type, fn) {
+      const list = doc.listeners.get(type) || [];
+      list.push(fn);
+      doc.listeners.set(type, list);
+    },
+    removeEventListener(type, fn) {
+      const list = doc.listeners.get(type) || [];
+      doc.listeners.set(type, list.filter(item => item !== fn));
+    }
+  };
+  doc.documentElement = new FakeElement('html', doc);
+  doc.head = new FakeElement('head', doc);
+  doc.body = new FakeElement('body', doc);
+  doc.documentElement.append(doc.head, doc.body);
+
+  // Composer DOM: parentCol -> [optional gitBar], .surface-composer-card -> toolbar -> [modelBtn, rightGroup -> [fastBtn, micBtn]]
+  const parentCol = doc.createElement('div');
+  parentCol._computedDisplay = 'flex';
+  parentCol._computedFlexDir = 'column';
+
+  const card = doc.createElement('div');
+  card.className = 'surface-composer-card';
+  const toolbar = doc.createElement('div');
+  toolbar._computedDisplay = 'flex';
+  toolbar._computedFlexDir = 'row';
+
+  const modelBtn = doc.createElement('button');
+  modelBtn.setAttribute('data-testid', 'model-selector-trigger');
+  modelBtn.textContent = 'Gemini';
+
+  const rightGroup = doc.createElement('div');
+  rightGroup._computedDisplay = 'flex';
+  rightGroup._computedFlexDir = 'row';
+  const fastBtn = doc.createElement('button');
+  fastBtn.setAttribute('data-testid', 'execution-policy-trigger');
+  fastBtn.textContent = '极速';
+  const micBtn = doc.createElement('button');
+  micBtn.setAttribute('data-testid', 'voice-trigger');
+
+  rightGroup.append(fastBtn, micBtn);
+  toolbar.append(modelBtn, rightGroup);
+  card.appendChild(toolbar);
+  parentCol.appendChild(card);
+  doc.body.appendChild(parentCol);
+
+  const sentPayloads = [];
+  const service = {
+    forkConversation() {},
+    async sendUserCascadeMessage(payload) {
+      sentPayloads.push(payload);
+      return { ok: true };
+    }
+  };
+
+  let storeState = {
+    trajectorySummaries: {
+      summaries: initialSummary && cid ? { [cid]: initialSummary } : {}
+    }
+  };
+  const storeSubs = new Set();
+  const store = {
+    getState: () => storeState,
+    dispatch() {},
+    subscribe(fn) {
+      storeSubs.add(fn);
+      return () => storeSubs.delete(fn);
+    }
+  };
+
+  // Attach React Fiber chain on modelBtn -> service provider -> store provider -> conversationId prop
+  const rootProviderFiber = { tag: 10, memoizedProps: { value: service }, return: null };
+  const storeProviderFiber = { tag: 10, memoizedProps: { value: { store } }, return: rootProviderFiber };
+  const convFiber = { tag: 0, memoizedProps: cid ? { conversationId: cid } : {}, return: storeProviderFiber };
+  modelBtn.__reactFiber$test = convFiber;
+  card.__reactFiber$test = convFiber;
+
+  const rpcCalls = [];
+  let rpcResponder = (method, params) => {
+    if (method === 'init') {
+      return {
+        version: '1.0.0',
+        settings: { enabled: true, showElapsedPill: true, autoCheckUpdates: true, autoInstallUpdates: true, language: 'zh-CN' },
+        effectiveLanguage: 'zh-CN',
+        sessions: {},
+        updateCheck: null,
+        updateState: { status: 'idle' }
+      };
+    }
+    if (method === 'persistent.set') {
+      return { ok: true, conversationId: params.conversationId, enabled: params.enabled, session: { enabled: params.enabled, activeTurnStartedAt: params.activeTurnStartedAt || 0 } };
+    }
+    if (method === 'persistent.turnInfo') {
+      return { ok: true, conversationId: params.conversationId, activeTurnStartedAt: 0 };
+    }
+    return { ok: true };
+  };
+
+  const timers = new Set();
+  const sandbox = {
+    globalThis: null,
+    window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    document: doc,
+    navigator: { language: 'zh-CN' },
+    location: { pathname },
+    innerWidth: 1280,
+    innerHeight: 800,
+    __agyPersistentVersion: '1.0.0',
+    __agyPersistentBundleHash: '0123456789abcdef',
+    getComputedStyle(el) {
+      return {
+        display: el?._computedDisplay || 'block',
+        flexDirection: el?._computedFlexDir || '',
+        backgroundColor: 'transparent',
+        position: el?.style?.position || 'static'
+      };
+    },
+    setTimeout(fn, ms) {
+      const h = setTimeout(fn, ms);
+      timers.add(h);
+      return h;
+    },
+    clearTimeout(h) {
+      timers.delete(h);
+      clearTimeout(h);
+    },
+    setInterval(fn, ms) {
+      const h = setInterval(fn, ms);
+      timers.add(h);
+      return h;
+    },
+    clearInterval(h) {
+      timers.delete(h);
+      clearInterval(h);
+    },
+    __agyPersistentHost(rawJson) {
+      const req = JSON.parse(rawJson);
+      rpcCalls.push(req);
+      Promise.resolve().then(() => rpcResponder(req.method, req.params)).then(
+        val => sandbox.__agyPersistentDeliver?.(req.id, true, val),
+        err => sandbox.__agyPersistentDeliver?.(req.id, false, { error: err?.message || String(err) })
+      );
+    }
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(CLIENT_UI_SOURCE, sandbox);
+
+  return {
+    sandbox,
+    doc,
+    parentCol,
+    card,
+    rightGroup,
+    fastBtn,
+    modelBtn,
+    service,
+    sentPayloads,
+    rpcCalls,
+    setRpcResponder(fn) { rpcResponder = fn; },
+    setStoreSummary(targetCid, nextSummary) {
+      storeState = {
+        trajectorySummaries: {
+          summaries: { ...storeState.trajectorySummaries.summaries, [targetCid]: nextSummary }
+        }
+      };
+      for (const fn of storeSubs) fn();
+      sandbox.__agyPersistent.sync();
+    },
+    cleanup() {
+      try { sandbox.__agyPersistent?.dispose?.(); } catch {}
+      for (const h of timers) { clearTimeout(h); clearInterval(h); }
+      timers.clear();
+    }
+  };
+}
+
+test('mounts bottom ∞ toggle left of 极速 and renders top `[ ∞ 处理中 1小时 40分钟 18秒 ]` pill above composer & Powertools git bar', async () => {
+  const oneHour40m18sAgo = Date.now() - (1 * 3600 + 40 * 60 + 18) * 1000;
+  const h = createHarness({
+    cid: 'conv-timer-1',
+    initialSummary: { status: 2 } // RUNNING
+  });
+  try {
+    // Also simulate Powertools composer-git bar sitting right above card
+    const ptGitBar = h.doc.createElement('div');
+    ptGitBar.setAttribute('data-agy-powertools-root', 'composer-git');
+    h.parentCol.insertBefore(ptGitBar, h.card);
+
+    h.setRpcResponder((method, params) => {
+      if (method === 'persistent.set') {
+        return {
+          ok: true,
+          conversationId: params.conversationId,
+          enabled: params.enabled,
+          session: { enabled: true, activeTurnStartedAt: oneHour40m18sAgo }
+        };
+      }
+      if (method === 'persistent.turnInfo') {
+        return { ok: true, conversationId: params.conversationId, activeTurnStartedAt: oneHour40m18sAgo };
+      }
+      return { ok: true };
+    });
+
+    await new Promise(r => setTimeout(r, 25));
+
+    // Verify bottom ∞ button is placed immediately before fastBtn (`极速`) inside rightGroup
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    assert.ok(switchBtn, '∞ switch button should be mounted');
+    assert.equal(switchBtn.parentElement.parentElement, h.rightGroup);
+    assert.equal(switchBtn.parentElement.nextSibling, h.fastBtn);
+    assert.equal(switchBtn.getAttribute('data-active'), 'false');
+
+    // Pill must NOT appear before Persistent Mode is turned ON
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-elapsed-pill"]'), null);
+
+    // Click ∞ button to enable Persistent Mode mid-turn
+    switchBtn.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 30));
+    h.sandbox.__agyPersistent.sync();
+
+    assert.equal(switchBtn.getAttribute('data-active'), 'true');
+    assert.equal(switchBtn.getAttribute('data-running'), 'true');
+
+    // Top elapsed timer pill MUST appear above ptGitBar & card with `处理中` and `1小时 40分钟 18秒`!
+    const elapsedRow = h.doc.querySelector('[data-testid="agy-persistent-elapsed-row"]');
+    const elapsedPill = h.doc.querySelector('[data-testid="agy-persistent-elapsed-pill"]');
+    const statusText = h.doc.querySelector('[data-testid="agy-persistent-elapsed-status"]');
+    const timeText = h.doc.querySelector('[data-testid="agy-persistent-elapsed-time"]');
+
+    assert.ok(elapsedRow && elapsedPill, 'Top elapsed pill should be mounted');
+    assert.equal(elapsedRow.parentElement, h.parentCol);
+    assert.equal(elapsedRow.nextSibling, ptGitBar, 'Elapsed pill should float cleanly above Powertools composer-git bar');
+    assert.equal(statusText.textContent, '处理中');
+    assert.match(timeText.textContent, /^1小时 40分钟 (?:18|19)秒$/);
+
+    // When conversation finishes (status -> 1 IDLE, after settle grace), pill hides cleanly!
+    h.setStoreSummary('conv-timer-1', { status: 1, notFullyIdle: false, latestExecutorTerminationReason: 'NO_TOOL_CALL' });
+    await new Promise(r => setTimeout(r, 720));
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-elapsed-pill"]'), null);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('draft new-chat promotion injects <persistent_mode>, preserves Powertools prompt sections, and right-click opens hot-update popover', async () => {
+  const h = createHarness({ cid: '', pathname: '/' });
+  try {
+    await new Promise(r => setTimeout(r, 20));
+
+    // Simulate Powertools wrapping sendUserCascadeMessage on top of or before us
+    const orig = h.service.sendUserCascadeMessage;
+    h.service.sendUserCascadeMessage = async function (payload, ...args) {
+      const existing = payload?.cascadeConfig?.plannerConfig?.promptSectionCustomizationConfig?.appendPromptSections || [];
+      const merged = {
+        ...payload,
+        cascadeConfig: {
+          ...payload?.cascadeConfig,
+          plannerConfig: {
+            promptSectionCustomizationConfig: {
+              appendPromptSections: [
+                ...existing,
+                { title: 'powertools_stage_updates', content: 'stage update rule' }
+              ]
+            }
+          }
+        }
+      };
+      return orig.call(this, merged, ...args);
+    };
+    h.sandbox.__agyNativeAdapter = { active: true, service: () => h.service };
+    h.sandbox.__agyPersistent.sync();
+
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    switchBtn.dispatchEvent('click');
+    assert.equal(h.sandbox.__agyPersistent.getDraftPersistentMode(), true);
+
+    // Send first message on new chat -> promotes draft to 'conv-new-chat' and injects <persistent_mode>
+    await h.service.sendUserCascadeMessage({ cascadeId: 'conv-new-chat', items: [] });
+    assert.equal(h.sandbox.__agyPersistent.getDraftPersistentMode(), false);
+    assert.equal(h.sandbox.__agyPersistent.isPersistentActive('conv-new-chat'), true);
+    assert.equal(h.sentPayloads.length, 1);
+
+    const sections = h.sentPayloads[0].cascadeConfig.plannerConfig.promptSectionCustomizationConfig.appendPromptSections;
+    const titles = sections.map(s => s.title);
+    assert.ok(titles.includes('agy_persistent_mode'), 'agy_persistent_mode prompt section should be injected');
+    assert.ok(titles.includes('powertools_stage_updates'), 'Powertools prompt sections must be preserved');
+
+    // Right-click opens hot-update popover
+    h.sandbox.__agyPersistent.onHostPush({
+      updateCheck: { status: 'available', version: '1.1.0', canInstall: true }
+    });
+    assert.equal(switchBtn.getAttribute('data-has-update'), 'true');
+
+    switchBtn.dispatchEvent('contextmenu');
+    const pop = h.doc.querySelector('[data-testid="agy-persistent-popover"]');
+    assert.ok(pop, 'Right-click popover should open');
+    const actionBtn = h.doc.querySelector('[data-testid="agy-persistent-update-action"]');
+    assert.match(actionBtn.textContent, /1\.1\.0/);
+
+    actionBtn.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 20));
+    assert.ok(h.rpcCalls.some(c => c.method === 'updates.install' && c.params?.version === '1.1.0'));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('sending a new turn ignores stale previous-turn userInput timestamp so elapsed pill starts cleanly at 0秒', async () => {
+  const h = createHarness({
+    cid: 'conv-turn2',
+    initialSummary: { status: 1 }
+  });
+  try {
+    await new Promise(r => setTimeout(r, 20));
+    // Attach a live agentStateProvider still holding Turn 1's userInput from 2 hours ago
+    const twoHoursAgoSec = Math.floor((Date.now() - 2 * 3600 * 1000) / 1000);
+    const liveProviderFiber = {
+      tag: 10,
+      memoizedProps: {
+        value: {
+          cascadeContext: {
+            state: {
+              agentStateProvider: {
+                getState: () => ({
+                  conversationId: 'conv-turn2',
+                  status: 2,
+                  turns: [{ startStepIndex: 0 }],
+                  trajectorySlice: {
+                    stepsSlice: { startIndex: 0 },
+                    stepsInSlice: [{
+                      step: { case: 'userInput' },
+                      metadata: { createdAt: { seconds: twoHoursAgoSec, nanos: 0 } }
+                    }]
+                  }
+                })
+              }
+            }
+          }
+        }
+      },
+      return: h.modelBtn.__reactFiber$test.return
+    };
+    h.modelBtn.__reactFiber$test.return = liveProviderFiber;
+    h.card.__reactFiber$test.return = liveProviderFiber;
+
+    // Enable Persistent Mode and send Turn 2 message right now
+    h.sandbox.__agyPersistent.setPersistentMode('conv-turn2', true);
+    await h.service.sendUserCascadeMessage({ cascadeId: 'conv-turn2', items: [] });
+    h.sandbox.__agyPersistent.sync();
+
+    const timeText = h.doc.querySelector('[data-testid="agy-persistent-elapsed-time"]');
+    assert.ok(timeText, 'Elapsed pill should render immediately on send');
+    assert.match(timeText.textContent, /^[01]秒$/, 'Must start at 0秒 instead of flashing 2小时 from Turn 1');
+  } finally {
+    h.cleanup();
+  }
+});
