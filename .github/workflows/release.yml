@@ -19,7 +19,7 @@ jobs:
       - name: Verify tag matches package version
         run: |
           TAG_VER="${GITHUB_REF_NAME#v}"
-          PKG_VER="$(node -p "require('./package.json').version")"
+          PKG_VER="$(node -e "const fs=require('node:fs');console.log(JSON.parse(fs.readFileSync('./package.json','utf8')).version)")"
           if [ "$TAG_VER" != "$PKG_VER" ]; then
             echo "Tag version ($TAG_VER) does not match package.json version ($PKG_VER)" >&2
             exit 1
@@ -36,4 +36,5 @@ jobs:
             dist/agy-persistent-v*.bundle.gz \
             dist/agy-persistent-v*.bundle.gz.sha256 \
             dist/agy-persistent-v*.zip \
+            --title "Agy Persistent $GITHUB_REF_NAME" \
             --generate-notes

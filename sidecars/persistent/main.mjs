@@ -112,25 +112,50 @@ if (isDirectRun) {
     }, 0).unref?.();
   };
 
+  let deferredAutoUpdateTimer = null;
+  const clearDeferredAutoUpdate = () => {
+    if (deferredAutoUpdateTimer) {
+      clearTimeout(deferredAutoUpdateTimer);
+      deferredAutoUpdateTimer = null;
+    }
+  };
+
+  const tryAutoInstallRelease = release => {
+    const cur = settings.get();
+    if (
+      remoteSsh ||
+      shuttingDown ||
+      cur.enabled === false ||
+      cur.autoInstallUpdates === false ||
+      release?.status !== 'available' ||
+      !release.canInstall ||
+      !isSameMajorVersion(PLUGIN_VERSION, release.version)
+    ) {
+      clearDeferredAutoUpdate();
+      return;
+    }
+    void startUpdate({
+      currentVersion: PLUGIN_VERSION,
+      expectedVersion: release.version,
+      channel: cur.updateChannel,
+      home: paths.home,
+      automatic: true
+    }).then(res => {
+      if (res?.status === 'skipped' && res.reason === 'persistent-turn-active' && !shuttingDown) {
+        clearDeferredAutoUpdate();
+        deferredAutoUpdateTimer = setTimeout(() => {
+          deferredAutoUpdateTimer = null;
+          tryAutoInstallRelease(release);
+        }, 60_000);
+        deferredAutoUpdateTimer.unref?.();
+      }
+    }).catch(() => {});
+  };
+
   const handleCheckUpdate = async ({ force = false } = {}) => {
     const cur = settings.get();
     const res = await updateChecks.check({ currentVersion: PLUGIN_VERSION, force, channel: cur.updateChannel });
-    if (
-      !remoteSsh &&
-      cur.enabled !== false &&
-      cur.autoInstallUpdates !== false &&
-      res?.status === 'available' &&
-      res.canInstall &&
-      isSameMajorVersion(PLUGIN_VERSION, res.version)
-    ) {
-      void startUpdate({
-        currentVersion: PLUGIN_VERSION,
-        expectedVersion: res.version,
-        channel: cur.updateChannel,
-        home: paths.home,
-        automatic: true
-      }).catch(() => {});
-    }
+    tryAutoInstallRelease(res);
     return res;
   };
 
@@ -171,6 +196,7 @@ if (isDirectRun) {
   const shutdownAll = async opts => {
     shuttingDown = true;
     if (autoUpdateTimer) clearInterval(autoUpdateTimer);
+    clearDeferredAutoUpdate();
     await stopHost(opts);
   };
 
