@@ -1,8 +1,8 @@
 {
   "name": "agy-persistent",
   "displayName": "Agy Persistent",
-  "version": "1.0.1",
-  "description": "Standalone Codex-style Persistent Mode (∞) for Antigravity: composer ∞ toggle, floating live elapsed timer pill above input, 24h auto-renewing budget, Stop-hook adversarial completion & playtest audit, and zero-restart hot updates.",
+  "version": "1.0.2",
+  "description": "Persistent Mode (∞) for Antigravity 2.0: adds an ∞ toggle to the composer so complex coding, testing, and UI tasks keep running and verifying until genuinely finished, with a live elapsed timer and in-app updates.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "citizenll",

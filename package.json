@@ -1,8 +1,8 @@
 {
   "name": "agy-persistent",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": false,
-  "description": "Standalone Codex-grade Persistent Mode for Antigravity 2.0 with live elapsed timer pill, 24h rolling budget, adversarial completion audit, and background hot-updates.",
+  "description": "Persistent Mode (∞) plugin for Antigravity 2.0 — keeps complex tasks running and verified until finished, with a live elapsed timer and in-app updates.",
   "type": "module",
   "license": "MIT",
   "engines": {
