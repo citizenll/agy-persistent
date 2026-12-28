@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="390" viewBox="0 0 960 390" fill="none">
+  <defs>
+    <linearGradient id="canvas-bg" x1="0" y1="0" x2="960" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D0B18"/>
+      <stop offset="52%" stop-color="#131024"/>
+      <stop offset="100%" stop-color="#0E111D"/>
+    </linearGradient>
+    <radialGradient id="glow-center" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(353 195) scale(340 210)">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#4F46E5" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#4F46E5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-right" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(790 165) scale(210 175)">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pill-border" x1="226" y1="92" x2="480" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#E879F9" stop-opacity="0.38"/>
+    </linearGradient>
+    <linearGradient id="switch-bg" x1="500" y1="264" x2="532" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="cta-btn" x1="698" y1="272" x2="906" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#9333EA"/>
+    </linearGradient>
+    <filter id="card-shadow" x="18" y="70" width="668" height="280" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <filter id="pop-shadow" x="656" y="48" width="288" height="306" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#000000" flood-opacity="0.48"/>
+    </filter>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect x="1" y="1" width="958" height="388" rx="22" fill="url(#canvas-bg)" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="2"/>
+  <rect x="1" y="1" width="958" height="388" rx="22" fill="url(#glow-center)"/>
+  <rect x="1" y="1" width="958" height="388" rx="22" fill="url(#glow-right)"/>
+
+  <!-- Top feature badges with generous balanced padding -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12">
+    <rect x="44" y="28" width="184" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#A78BFA" stroke-opacity="0.32"/>
+    <circle cx="60" cy="42" r="3.5" fill="#A855F7"/>
+    <text x="142" y="46.5" text-anchor="middle" fill="#E9D5FF" font-weight="500">24h 预算每 12h 自动续期</text>
+
+    <rect x="238" y="28" width="222" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#818CF8" stroke-opacity="0.32"/>
+    <circle cx="254" cy="42" r="3.5" fill="#818CF8"/>
+    <text x="355" y="46.5" text-anchor="middle" fill="#E0E7FF" font-weight="500">Stop Hook 实机试玩与截图审计</text>
+
+    <rect x="470" y="28" width="214" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.06" stroke="#34D399" stroke-opacity="0.3"/>
+    <circle cx="486" cy="42" r="3.5" fill="#34D399"/>
+    <text x="583" y="46.5" text-anchor="middle" fill="#D1FAE5" font-weight="500">独立运行 / 与 Powertools 并存</text>
+  </g>
+
+  <!-- Floating Elapsed Timer Pill ([ ∞  处理中  1小时 40分钟 18秒 ], centered at x=353 above composer) -->
+  <g filter="url(#card-shadow)">
+    <rect x="229" y="96" width="248" height="34" rx="17" fill="#1E1B2E" fill-opacity="0.96" stroke="url(#pill-border)" stroke-width="1.25"/>
+    <!-- ∞ icon -->
+    <path d="M261.2 110.2C265.1 110.2 265.1 115.8 261.2 115.8C257.4 115.8 255.6 110.2 251.8 110.2C247.9 110.2 247.9 115.8 251.8 115.8C255.6 115.8 257.4 110.2 261.2 110.2Z"
+          stroke="#C084FC" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="275" y="117.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="600" fill="#F8FAFC">处理中</text>
+    <text x="325" y="117.5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="400" fill="#94A3B8" style="font-variant-numeric: tabular-nums">1小时 40分钟 18秒</text>
+  </g>
+
+  <!-- Antigravity 2.0 Composer Card (x=44 .. 662, width=618, center=353) -->
+  <g filter="url(#card-shadow)" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="44" y="144" width="618" height="170" rx="22" fill="#181724" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.2"/>
+
+    <!-- Prompt text inside composer + blinking cursor placed cleanly after period -->
+    <text x="68" y="182" font-size="14" fill="#E2E8F0">开发一款水墨修仙炼丹经营游戏，自行启动预览进行多轮实机游玩，</text>
+    <text x="68" y="206" font-size="14" fill="#E2E8F0">逐帧审查截图排版与数值反馈，反复迭代打磨直到达到正式可玩品质。</text>
+    <rect x="506" y="191" width="2" height="17" rx="1" fill="#A855F7"/>
+
+    <!-- Subtle divider -->
+    <line x1="64" y1="252" x2="642" y2="252" stroke="#FFFFFF" stroke-opacity="0.06"/>
+
+    <!-- Left toolbar items -->
+    <text x="68" y="287" font-size="18" fill="#94A3B8" font-weight="400">+</text>
+    <path d="M99 275L101.2 279.8L106 282L101.2 284.2L99 289L96.8 284.2L92 282L96.8 279.8Z" fill="#818CF8"/>
+    <text x="112" y="286" font-size="13" fill="#E2E8F0" font-weight="500">Gemini Carbon 高 ▾</text>
+
+    <!-- Coexisting Powertools telemetry pills (clean vector icons instead of platform emojis) -->
+    <circle cx="250" cy="281" r="7" stroke="#475569" stroke-width="2"/>
+    <path d="M250 274 A7 7 0 0 1 257 281" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+    <text x="264" y="286" font-size="12.5" fill="#94A3B8">40.3%</text>
+
+    <!-- Vector speedometer / bolt icon -->
+    <path d="M323 274.5L318.2 281.8H322.6L321.2 287.5L326.5 280H322.1L323 274.5Z" fill="#4ADE80"/>
+    <text x="332" y="286" font-size="12.5" fill="#4ADE80" font-weight="500">237.3 tok/s</text>
+
+    <!-- Active Persistent Mode ∞ Button (left of Fast shield) -->
+    <circle cx="514" cy="281" r="19" fill="#A855F7" fill-opacity="0.15"/>
+    <circle cx="514" cy="281" r="15" fill="url(#switch-bg)" stroke="#C084FC" stroke-opacity="0.82" stroke-width="1.4"/>
+    <path d="M518.8 278.2C522.4 278.2 522.4 283.8 518.8 283.8C515.2 283.8 513.4 278.2 509.6 278.2C506 278.2 506 283.8 509.6 283.8C513.4 283.8 515.2 278.2 518.8 278.2Z"
+          stroke="#F3E8FF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Update notification dot -->
+    <circle cx="525" cy="270" r="3.8" fill="#A855F7" stroke="#181724" stroke-width="1.5"/>
+
+    <!-- Clean vector shield + 极速 & Stop button -->
+    <path d="M549 274.2L554.5 276.3V281.2C554.5 284.7 552.1 287.6 549 288.6C545.9 287.6 543.5 284.7 543.5 281.2V276.3L549 274.2Z"
+          stroke="#94A3B8" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M549 278.2V281.8M549 284.2H549.01" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="561" y="286" font-size="13" fill="#94A3B8">极速</text>
+
+    <circle cx="628" cy="281" r="15" fill="#FFFFFF" fill-opacity="0.08"/>
+    <rect x="623" y="276" width="10" height="10" rx="2" fill="#F87171"/>
+  </g>
+
+  <!-- Dashed callout connector from ∞ button to Right-Click Hot-Update Popover -->
+  <path d="M531 273 C595 247, 632 215, 680 205" stroke="#A78BFA" stroke-opacity="0.48" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- Right-Click Hot-Update Popover Card -->
+  <g filter="url(#pop-shadow)" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="682" y="76" width="244" height="258" rx="16" fill="#1B1929" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.2"/>
+
+    <!-- Popover header -->
+    <path d="M710.5 101.5C713.8 101.5 713.8 106.5 710.5 106.5C707.2 106.5 705.5 101.5 702.2 101.5C698.9 101.5 698.9 106.5 702.2 106.5C705.5 106.5 707.2 101.5 710.5 101.5Z"
+          stroke="#C084FC" stroke-width="2" stroke-linecap="round"/>
+    <text x="720" y="108.5" font-size="13.5" font-weight="600" fill="#F8FAFC">Agy Persistent</text>
+    <rect x="864" y="94" width="44" height="20" rx="10" fill="#8B5CF6" fill-opacity="0.24"/>
+    <text x="886" y="108" text-anchor="middle" font-size="11" font-weight="600" fill="#DDD6FE">v1.0.0</text>
+    <line x1="698" y1="124" x2="910" y2="124" stroke="#FFFFFF" stroke-opacity="0.08"/>
+
+    <!-- Toggle 1 -->
+    <text x="700" y="154" font-size="12.5" fill="#E2E8F0">输入框上方计时胶囊</text>
+    <rect x="874" y="141" width="34" height="19" rx="9.5" fill="#7C3AED"/>
+    <circle cx="898.5" cy="150.5" r="7" fill="#FFFFFF"/>
+
+    <!-- Toggle 2 -->
+    <text x="700" y="188" font-size="12.5" fill="#E2E8F0">后台自动热更</text>
+    <rect x="874" y="175" width="34" height="19" rx="9.5" fill="#7C3AED"/>
+    <circle cx="898.5" cy="184.5" r="7" fill="#FFFFFF"/>
+
+    <line x1="698" y1="210" x2="910" y2="210" stroke="#FFFFFF" stroke-opacity="0.08"/>
+
+    <!-- Hot update status & CTA -->
+    <text x="700" y="234" font-size="11.5" fill="#C4B5FD">✦ 发现新版本 v1.1.0（SHA-256 已就绪）</text>
+    <text x="700" y="253" font-size="11" fill="#94A3B8">右键 ∞ 呼出 · 免重启热替换 · 异常回滚</text>
+
+    <rect x="698" y="272" width="212" height="34" rx="9" fill="url(#cta-btn)"/>
+    <text x="804" y="293.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#FFFFFF">立即热更至 v1.1.0</text>
+  </g>
+
+  <!-- Subtle bottom caption -->
+  <text x="44" y="352" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" fill="#64748B">
+    左键点击 ∞ 即可为新对话或进行中对话开启持续执行；右键点击 ∞ 打开胶囊与免重启热更面板。
+  </text>
+</svg>
