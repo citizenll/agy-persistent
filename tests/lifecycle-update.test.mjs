@@ -43,10 +43,10 @@ function buildMutatedBundle(version) {
 test('collectPackage, encodePackage, and decodePackage roundtrip cleanly', () => {
   const pkg = collectPackage(REPO_ROOT);
   assert.equal(pkg.id, 'agy-persistent');
-  assert.equal(pkg.version, '1.0.0');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   const encoded = encodePackage(pkg);
-  const decoded = decodePackage(encoded, '1.0.0');
-  assert.equal(decoded.version, '1.0.0');
+  const decoded = decodePackage(encoded, pkg.version);
+  assert.equal(decoded.version, pkg.version);
   assert.equal(decoded.files.length, pkg.files.length);
 });
 
@@ -64,7 +64,7 @@ test('installPlugin dynamically syncs hooks.json on session toggle and coexists 
     home,
     stop: async () => {}
   });
-  assert.equal(res.version, '1.0.0');
+  assert.match(res.version, /^\d+\.\d+\.\d+$/);
   assert.equal(existsSync(join(paths.installed, 'plugin.json')), true);
 
   // With 0 active persistent sessions, optional hooks.json is NOT written to disk (zero idle subprocess overhead!)

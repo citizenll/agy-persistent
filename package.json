@@ -1,6 +1,6 @@
 {
   "name": "agy-persistent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": false,
   "description": "Standalone Codex-grade Persistent Mode for Antigravity 2.0 with live elapsed timer pill, 24h rolling budget, adversarial completion audit, and background hot-updates.",
   "type": "module",
