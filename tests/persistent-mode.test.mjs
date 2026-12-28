@@ -114,16 +114,21 @@ test('evaluatePersistentStop tracks scratch workspace code edits, preserves acti
   assert.equal(sessionAfterStop1.activeTurnStartedAt, Date.parse(turnStartIso));
   assert.equal(hasBusyPersistentTurn(dataDir, { now }), true);
 
-  // Round 1 runs playtest verification without needing more code mutations -> completes cleanly and clears activeTurnStartedAt!
+  // Round 1 runs playtest verification (including writing a temporary helper script under brain/<cid>/scratch/)
+  // without mutating project files -> completes cleanly and clears activeTurnStartedAt!
   const recordsRound1 = [
     ...recordsRound0,
     {
       step_index: 4,
       type: 'PLANNER_RESPONSE',
       content: 'Running live playtest and verifying screenshots',
-      tool_calls: [{ name: 'read_file', args: { Path: 'C:\\screenshots\\gameplay.png' } }]
+      tool_calls: [
+        { name: 'write_file', args: { Path: 'C:\\Users\\test\\.gemini\\antigravity\\brain\\conv-game-session\\scratch\\capture.mjs' } },
+        { name: 'read_file', args: { Path: 'C:\\screenshots\\gameplay.png' } }
+      ]
     },
-    { step_index: 5, type: 'GENERIC', status: 'ok' }
+    { step_index: 5, type: 'GENERIC', status: 'ok' },
+    { step_index: 6, type: 'GENERIC', status: 'ok' }
   ];
 
   const stop2 = evaluatePersistentStop({
