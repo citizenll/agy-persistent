@@ -221,7 +221,7 @@ function matchSingleSelector(el, sel) {
   return el.tagName === sel.toUpperCase();
 }
 
-function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c/conv-123' } = {}) {
+function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c/conv-123', beforeBoot = null } = {}) {
   const doc = {
     documentElement: null,
     head: null,
@@ -309,9 +309,11 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
   };
 
   // Attach React Fiber chain on modelBtn -> service provider -> store provider -> conversationId prop
-  const rootProviderFiber = { tag: 10, memoizedProps: { value: service }, return: null };
-  const storeProviderFiber = { tag: 10, memoizedProps: { value: { store } }, return: rootProviderFiber };
-  const convFiber = { tag: 0, memoizedProps: cid ? { conversationId: cid } : {}, return: storeProviderFiber };
+  const rootProviderFiber = { tag: 10, memoizedProps: { value: service }, return: null, child: null };
+  const storeProviderFiber = { tag: 10, memoizedProps: { value: { store } }, return: rootProviderFiber, child: null };
+  const convFiber = { tag: 0, memoizedProps: cid ? { conversationId: cid } : {}, return: storeProviderFiber, child: null, memoizedState: null };
+  rootProviderFiber.child = storeProviderFiber;
+  storeProviderFiber.child = convFiber;
   modelBtn.__reactFiber$test = convFiber;
   card.__reactFiber$test = convFiber;
 
@@ -383,6 +385,9 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
     }
   };
   sandbox.globalThis = sandbox;
+  if (typeof beforeBoot === 'function') {
+    beforeBoot({ sandbox, doc, service, store, rootProviderFiber, storeProviderFiber, convFiber, modelBtn, card });
+  }
   vm.createContext(sandbox);
   vm.runInContext(CLIENT_UI_SOURCE, sandbox);
 
@@ -396,9 +401,16 @@ function createHarness({ cid = 'conv-123', initialSummary = null, pathname = '/c
     fastBtn,
     modelBtn,
     service,
+    store,
+    convFiber,
     sentPayloads,
     rpcCalls,
     setRpcResponder(fn) { rpcResponder = fn; },
+    setStoreState(nextState) {
+      storeState = nextState;
+      for (const fn of storeSubs) fn();
+      sandbox.__agyPersistent.sync();
+    },
     setStoreSummary(targetCid, nextSummary) {
       storeState = {
         trajectorySummaries: {
@@ -740,6 +752,171 @@ test('directSend defaults to ON in Persistent Mode (bypassing mid-turn queueing)
     await h.service.sendUserCascadeMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2, items: [{ text: 'queued-again' }] });
     assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 2, 'Toggling directSend OFF restores mid-turn queueing');
     assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 2, 'Toggling directSend OFF preserves WHEN_IDLE (2) while turn is actively running');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('survives agy-powertools booting first and repeatedly reassigning sendUserCascadeMessage, plus pre-mounted React oa useMemo closures', async () => {
+  const optimisticCalls = [];
+  let powertoolsWrappedSend = null;
+  let preMountedOa = null;
+
+  const h = createHarness({
+    cid: 'conv-powertools-first',
+    initialSummary: { status: 2 }, // Actively RUNNING mid-turn (e.g. `∞ 处理中 4秒`)
+    beforeBoot({ sandbox, service, storeProviderFiber, convFiber, modelBtn, card }) {
+      // 1. OptimisticTrajectoryProvider mounted BEFORE agy-persistent
+      const rawAppend = (params, options) => {
+        optimisticCalls.push({ params, options });
+        return { hold: () => ({ dispose() {} }), dispose() {} };
+      };
+      const optProvider = {
+        lockQueuedMessageActions() {},
+        appendOptimisticUserMessage: rawAppend
+      };
+      const optFiber = { tag: 10, memoizedProps: { value: optProvider }, return: storeProviderFiber, child: convFiber };
+      storeProviderFiber.child = optFiber;
+      convFiber.return = optFiber;
+
+      // 2. agy-powertools booted BEFORE agy-persistent, capturing originalSend = raw service.sendUserCascadeMessage
+      const rawOriginalSend = service.sendUserCascadeMessage;
+      powertoolsWrappedSend = function (payload, ...args) {
+        const existing = payload?.cascadeConfig?.plannerConfig?.promptSectionCustomizationConfig?.appendPromptSections || [];
+        return rawOriginalSend.call(this, {
+          ...payload,
+          cascadeConfig: {
+            ...payload?.cascadeConfig,
+            plannerConfig: {
+              promptSectionCustomizationConfig: {
+                appendPromptSections: [
+                  ...existing,
+                  { title: 'powertools_stage_updates', content: 'stage update rule' }
+                ]
+              }
+            }
+          }
+        }, ...args);
+      };
+      service.sendUserCascadeMessage = powertoolsWrappedSend;
+      sandbox.__agyNativeAdapter = { active: true, service: () => service };
+
+      // 3. React U_ component ALREADY mounted and memoized `oa = useMemo(..., [..., T, B, ...])` BEFORE agy-persistent booted!
+      const capturedT = optProvider.appendOptimisticUserMessage;
+      const capturedB = service.sendUserCascadeMessage;
+      preMountedOa = {
+        appendOptimisticUserMessage: capturedT,
+        async sendMessage({ isQueueReorder, ...ya }) {
+          return capturedB({ ...ya });
+        }
+      };
+      convFiber.memoizedState = {
+        memoizedState: [preMountedOa, [capturedT, capturedB]],
+        next: null
+      };
+      modelBtn.__reactFiber$test = convFiber;
+      card.__reactFiber$test = convFiber;
+    }
+  });
+
+  try {
+    await new Promise(r => setTimeout(r, 20));
+
+    // Turn Persistent Mode ON
+    h.sandbox.__agyPersistent.setPersistentMode('conv-powertools-first', true);
+
+    // Simulate agy-powertools running `ensureRequestHook()` -> `sendService.sendUserCascadeMessage = wrappedSend` AFTER us!
+    h.service.sendUserCascadeMessage = powertoolsWrappedSend;
+    h.service.sendUserCascadeMessage = powertoolsWrappedSend;
+
+    // Case A: Sending directly via `service.sendUserCascadeMessage` (newly rendered component)
+    await h.service.sendUserCascadeMessage({
+      cascadeId: 'conv-powertools-first',
+      clientMessageId: 'msg-direct-svc',
+      deliveryStrategy: 2,
+      items: [{ text: '树' }]
+    });
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 1, 'service.sendUserCascadeMessage must never be clobbered by powertools wrappedSend reassignment');
+    const svcTitles = h.sentPayloads.at(-1).cascadeConfig.plannerConfig.promptSectionCustomizationConfig.appendPromptSections.map(s => s.title);
+    assert.ok(svcTitles.includes('agy_persistent_mode'));
+    assert.ok(svcTitles.includes('powertools_stage_updates'));
+
+    // Case B: Sending via PRE-MOUNTED React `oa` closure (simulating `qid` with `initialPlacement: "queued"` during mid-init / followUpQueue wait)
+    preMountedOa.appendOptimisticUserMessage(
+      { cascadeId: 'conv-powertools-first', clientMessageId: 'msg-premounted-oa', deliveryStrategy: 2 },
+      { initialPlacement: 'queued' }
+    );
+    await preMountedOa.sendMessage({
+      cascadeId: 'conv-powertools-first',
+      clientMessageId: 'msg-premounted-oa',
+      deliveryStrategy: 2,
+      items: [{ text: '树-oa' }]
+    });
+
+    assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 1, 'Pre-mounted oa.appendOptimisticUserMessage must upgrade deliveryStrategy to NEXT_INVOCATION (1)');
+    assert.equal(optimisticCalls.at(-1).options.initialPlacement, undefined, 'Non-reorder initialPlacement:"queued" must be cleared so QueuedMessagesCard never flashes');
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 1, 'Pre-mounted oa.sendMessage must upgrade deliveryStrategy to NEXT_INVOCATION (1)');
+    const oaTitles = h.sentPayloads.at(-1).cascadeConfig.plannerConfig.promptSectionCustomizationConfig.appendPromptSections.map(s => s.title);
+    assert.ok(oaTitles.includes('agy_persistent_mode'));
+    assert.ok(oaTitles.includes('powertools_stage_updates'));
+
+    const markTurnCalls = h.rpcCalls.filter(c => c.method === 'persistent.markTurnStart');
+    assert.equal(markTurnCalls.length, 2, 'Each message must emit persistent.markTurnStart once without duplicate double-firing');
+
+    // Case C: Genuine drag-to-reorder of existing queued items (`isQueueReorder: true`, `cascadeConfig` preserved) must NOT be promoted to NEXT_INVOCATION
+    preMountedOa.appendOptimisticUserMessage(
+      { cascadeId: 'conv-powertools-first', clientMessageId: 'msg-reorder', deliveryStrategy: 2, cascadeConfig: {} },
+      { initialPlacement: 'queued' }
+    );
+    await preMountedOa.sendMessage({
+      cascadeId: 'conv-powertools-first',
+      clientMessageId: 'msg-reorder',
+      isQueueReorder: true,
+      deliveryStrategy: 2,
+      items: [{ text: 'reorder' }]
+    });
+    assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 2);
+    assert.equal(optimisticCalls.at(-1).options.initialPlacement, 'queued');
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 2);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('preserves draftPersistentMode across optimistic new-chat route & Redux sync before sendUserCascadeMessage runs', async () => {
+  const h = createHarness({
+    cid: '',
+    pathname: '/'
+  });
+  try {
+    await new Promise(r => setTimeout(r, 20));
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    switchBtn.dispatchEvent('click');
+    assert.equal(h.sandbox.__agyPersistent.getDraftPersistentMode(), true);
+
+    // Simulate Antigravity `pid`: `createOptimisticConversation` updates route & Redux `pendingWorking` and triggers `syncDom`
+    // WHILE `await startConversation` is still in flight (BEFORE `sendUserCascadeMessage` runs!)
+    const newCid = 'conv-brand-new-999';
+    h.sandbox.location.pathname = `/c/${newCid}`;
+    h.convFiber.memoizedProps = { conversationId: newCid };
+    h.setStoreState({
+      trajectorySummaries: {
+        pendingWorking: { [newCid]: true },
+        summaries: {}
+      }
+    });
+
+    // Now `sendUserCascadeMessage` runs after `startConversation` resolves:
+    await h.service.sendUserCascadeMessage({
+      cascadeId: newCid,
+      deliveryStrategy: 2,
+      items: [{ text: 'first prompt' }]
+    });
+
+    assert.equal(h.sandbox.__agyPersistent.isPersistentActive(newCid), true, 'New conversation must inherit draftPersistentMode without syncDom wiping it');
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 1);
+    const titles = h.sentPayloads.at(-1).cascadeConfig.plannerConfig.promptSectionCustomizationConfig.appendPromptSections.map(s => s.title);
+    assert.ok(titles.includes('agy_persistent_mode'));
   } finally {
     h.cleanup();
   }
