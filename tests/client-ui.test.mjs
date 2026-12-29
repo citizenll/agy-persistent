@@ -673,3 +673,74 @@ test('hides elapsed pill and upgrades WHEN_IDLE follow-up sends to NEXT_INVOCATI
     h.cleanup();
   }
 });
+
+test('directSend defaults to ON in Persistent Mode (bypassing mid-turn queueing) and can be toggled OFF from the Plugin Detail Page', async () => {
+  const h = createHarness({
+    cid: 'conv-direct-send',
+    initialSummary: { status: 2 } // Actively RUNNING mid-turn
+  });
+  try {
+    // Attach OptimisticTrajectoryProvider to Fiber chain to verify optimistic UI deliveryStrategy too
+    const optimisticCalls = [];
+    const optProvider = {
+      lockQueuedMessageActions() {},
+      appendOptimisticUserMessage(params, options) {
+        optimisticCalls.push({ params, options });
+        return { hold() { return { dispose() {} }; }, dispose() {} };
+      }
+    };
+    const optFiber = { tag: 10, memoizedProps: { value: optProvider }, return: h.modelBtn.__reactFiber$test.return };
+    h.modelBtn.__reactFiber$test.return = optFiber;
+    h.card.__reactFiber$test.return = optFiber;
+
+    await new Promise(r => setTimeout(r, 20));
+    h.sandbox.__agyPersistent.sync();
+
+    // 1. When Persistent Mode is OFF, mid-turn sends keep native WHEN_IDLE (2)
+    optProvider.appendOptimisticUserMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2 }, {});
+    await h.service.sendUserCascadeMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2, items: [{ text: 'normal' }] });
+    assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 2);
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 2);
+
+    // 2. Turn Persistent Mode ON -> mid-turn sends now default to NEXT_INVOCATION (1) with zero queueing!
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    switchBtn.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 20));
+
+    optProvider.appendOptimisticUserMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2 }, {});
+    await h.service.sendUserCascadeMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2, items: [{ text: 'direct' }] });
+    assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 1, 'Optimistic UI must use NEXT_INVOCATION (1) so QueuedMessagesCard never renders');
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 1, 'Backend RPC must use NEXT_INVOCATION (1) for immediate delivery');
+
+    // 3. Simulate navigating to Antigravity Plugin Detail Page (`/customizations/plugins/agy-persistent`)
+    const overviewCol = h.doc.createElement('div');
+    const readmeSec = h.doc.createElement('section');
+    readmeSec.__reactFiber$test = { tag: 0, memoizedProps: { plugin: { name: 'agy-persistent' } }, return: null };
+    overviewCol.appendChild(readmeSec);
+    h.doc.body.appendChild(overviewCol);
+    h.sandbox.__agyPersistent.sync();
+
+    const settingsCard = h.doc.querySelector('[data-testid="agy-persistent-plugin-settings"]');
+    assert.ok(settingsCard, 'Plugin settings card must mount on Agy Persistent plugin detail page');
+    assert.equal(settingsCard.nextSibling, readmeSec, 'Settings card should sit directly above README section');
+
+    const pageDirectToggle = h.doc.querySelector('[data-testid="agy-persistent-page-toggle-directsend"]');
+    assert.ok(pageDirectToggle);
+    assert.equal(pageDirectToggle.getAttribute('aria-checked'), 'true');
+
+    // 4. Toggle directSend OFF on the Plugin Detail Page -> persists setting and restores mid-turn queueing (2)
+    pageDirectToggle.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 20));
+
+    const updatedPageToggle = h.doc.querySelector('[data-testid="agy-persistent-page-toggle-directsend"]');
+    assert.equal(updatedPageToggle.getAttribute('aria-checked'), 'false');
+    assert.ok(h.rpcCalls.some(c => c.method === 'settings.set' && c.params?.patch?.directSend === false));
+
+    optProvider.appendOptimisticUserMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2 }, {});
+    await h.service.sendUserCascadeMessage({ cascadeId: 'conv-direct-send', deliveryStrategy: 2, items: [{ text: 'queued-again' }] });
+    assert.equal(optimisticCalls.at(-1).params.deliveryStrategy, 2, 'Toggling directSend OFF restores mid-turn queueing');
+    assert.equal(h.sentPayloads.at(-1).deliveryStrategy, 2, 'Toggling directSend OFF preserves WHEN_IDLE (2) while turn is actively running');
+  } finally {
+    h.cleanup();
+  }
+});

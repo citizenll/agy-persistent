@@ -38,7 +38,8 @@ On larger features, UI work, games, or multi-file refactors, agents often stop a
 - **Live Elapsed Timer**: Shows how long the active turn has been running right above the input box (`∞ Working 1h 40m 18s`), preserved across tab switches and UI reloads, and hidden automatically once finished.
 - **Auto-Continue & Verification**: Checks whether steps are complete and edits were actually verified before allowing a turn to stop—resuming automatically across tool-call limits, unfinished steps, or unverified UI/code changes, while letting plain Q&A finish in a single turn.
 - **Idle Sleep & Loop Protection**: Sleeps cleanly while waiting on background tasks, subagents, or timers; stops automatically if multiple consecutive turns make no progress or hit the same error repeatedly.
-- **Right-Click Settings & In-App Updates**: Right-click `∞` to toggle the top timer, toggle auto-updates, or install new releases live without restarting Antigravity.
+- **Direct Send by Default (No Queueing)**: While Persistent Mode is enabled on a conversation, sent messages dispatch directly instead of waiting in the queue (can be toggled off on the plugin detail page or via the `∞` right-click menu).
+- **Plugin Page Settings & In-App Updates**: Configure direct send, top timer, and auto-updates either from the `Agy Persistent` plugin detail page or by right-clicking `∞`; updates apply live without restarting Antigravity.
 - **Zero Overhead When Off**: The stop hook is only active while at least one conversation has `∞` enabled, adding zero extra process calls to regular chats.
 
 ---
@@ -93,6 +94,7 @@ Runtime files live in `~/.gemini/antigravity/plugin_data/agy-persistent/settings
 | Key | Default | Description |
 | :--- | :---: | :--- |
 | `enabled` | `true` | Master enable switch |
+| `directSend` | `true` | Send messages directly without queueing while Persistent Mode is active |
 | `showElapsedPill` | `true` | Show the elapsed timer above the composer while running |
 | `autoCheckUpdates` | `true` | Periodically check GitHub Releases for updates |
 | `autoInstallUpdates` | `true` | Automatically install updates while idle |
