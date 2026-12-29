@@ -599,3 +599,77 @@ test('sending a new turn ignores stale previous-turn userInput timestamp so elap
     h.cleanup();
   }
 });
+
+test('hides elapsed pill and upgrades WHEN_IDLE follow-up sends to NEXT_INVOCATION when turn ended with background server still running', async () => {
+  const h = createHarness({
+    cid: 'conv-bg-server',
+    initialSummary: {
+      status: 1, // IDLE
+      notFullyIdle: true, // Background server or leftover task is keeping notFullyIdle=true
+      latestExecutorTerminationReason: 4, // NO_TOOL_CALL in Antigravity 2.43+
+      hasRunningSubagents: false
+    }
+  });
+  try {
+    await new Promise(r => setTimeout(r, 20));
+
+    // 1. While Stop hook says session is genuinely sleeping on an async wakeup (`waitingOnAsyncWakeup: true`),
+    //    the elapsed pill MUST remain visible and mid-sleep WHEN_IDLE (2) queueing MUST be preserved!
+    const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+    h.sandbox.__agyPersistent.onHostPush({
+      sessions: {
+        'conv-bg-server': {
+          enabled: true,
+          startedAt: fiveMinAgo,
+          renewedAt: fiveMinAgo,
+          activeTurnStartedAt: fiveMinAgo,
+          waitingOnAsyncWakeup: true
+        }
+      }
+    });
+    h.sandbox.__agyPersistent.sync();
+    assert.ok(
+      h.doc.querySelector('[data-testid="agy-persistent-elapsed-pill"]'),
+      'Pill should stay visible while genuinely sleeping on a subagent/timer wakeup'
+    );
+
+    // 2. Once Stop hook marks the turn finished (`activeTurnStartedAt: 0, waitingOnAsyncWakeup: false`)
+    //    even though `notFullyIdle: true` stays set due to a running dev server / leftover task:
+    await new Promise(r => setTimeout(r, 720));
+    h.sandbox.__agyPersistent.onHostPush({
+      sessions: {
+        'conv-bg-server': {
+          enabled: true,
+          startedAt: fiveMinAgo,
+          renewedAt: fiveMinAgo,
+          activeTurnStartedAt: 0,
+          waitingOnAsyncWakeup: false
+        }
+      }
+    });
+    await new Promise(r => setTimeout(r, 720));
+    h.sandbox.__agyPersistent.sync();
+
+    assert.equal(
+      h.doc.querySelector('[data-testid="agy-persistent-elapsed-pill"]'),
+      null,
+      'Elapsed pill must hide cleanly once Stop hook marks turn complete despite running server'
+    );
+
+    // 3. Sending a follow-up message ("可以") with default `deliveryStrategy: 2` (WHEN_IDLE)
+    //    must automatically upgrade to `deliveryStrategy: 1` (NEXT_INVOCATION) so it does not get trapped in queue!
+    await h.service.sendUserCascadeMessage({
+      cascadeId: 'conv-bg-server',
+      deliveryStrategy: 2,
+      items: [{ text: '可以' }]
+    });
+    assert.equal(h.sentPayloads.length, 1);
+    assert.equal(
+      h.sentPayloads[0].deliveryStrategy,
+      1,
+      'Idle conversation with lingering background server/task must upgrade WHEN_IDLE (2) to NEXT_INVOCATION (1)'
+    );
+  } finally {
+    h.cleanup();
+  }
+});

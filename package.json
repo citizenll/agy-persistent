@@ -1,6 +1,6 @@
 {
   "name": "agy-persistent",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": false,
   "description": "Persistent Mode (∞) plugin for Antigravity 2.0 — keeps complex tasks running and verified until finished, with a live elapsed timer and in-app updates.",
   "type": "module",

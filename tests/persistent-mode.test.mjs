@@ -256,3 +256,156 @@ test('migrateLegacyPowertoolsSessions seamlessly migrates active persistent sess
   assert.equal(res2.migrated, false);
   assert.equal(readPersistentSessions(newDir)['second-legacy-conv'], undefined);
 }));
+
+test('evaluatePersistentStop continues when a daemon dev server keeps fullyIdle=false, while sleeping cleanly for active subagents and timers', () => withTempDir(dataDir => {
+  const cid = 'conv-daemon-server';
+  const now = 1_798_500_000_000;
+  setPersistentSession(dataDir, cid, true, { now });
+
+  // 1. Agent writes game code and starts a standing dev server (`IsDaemon: "true"`), keeping `fullyIdle: false`
+  const round0WithServer = [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      created_at: '2026-12-29T00:00:00Z',
+      content: '<USER_REQUEST>写一个网页弹珠游戏并启动预览服务打磨</USER_REQUEST>'
+    },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      content: 'Writing initial HTML',
+      tool_calls: [{ name: 'write_file', args: { Path: '"D:\\\\game\\\\index.html"', Content: '"<html></html>"' } }]
+    },
+    { step_index: 2, type: 'GENERIC', status: 'DONE', content: 'Created file.' },
+    {
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      content: 'Starting dev server',
+      tool_calls: [{
+        name: 'run_command',
+        args: {
+          CommandLine: '"python -m http.server 8765 --bind 127.0.0.1"',
+          IsDaemon: '"true"',
+          WaitMsBeforeAsync: '1500'
+        }
+      }]
+    },
+    {
+      step_index: 4,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: conv-daemon-server/task-4'
+    },
+    { step_index: 5, type: 'PLANNER_RESPONSE', content: '初版已启动，可以预览了。' }
+  ];
+
+  // Must NOT be blocked by `fullyIdle: false` — must trigger Round-0 audit continuation!
+  const stop1 = evaluatePersistentStop({
+    conversationId: cid,
+    executionNum: 0,
+    terminationReason: 'NO_TOOL_CALL',
+    fullyIdle: false
+  }, { dataDir, transcriptRecords: round0WithServer, now });
+  assert.equal(stop1.decision, 'continue', 'Daemon server with fullyIdle=false must NOT disable persistent continuation');
+  assert.equal(readPersistentSessions(dataDir, { now })[cid].waitingOnAsyncWakeup, false);
+
+  // 2. Agent now delegates live playtesting to `browser` subagent and stops to wait for wakeup
+  const waitingForSubagent = [
+    ...round0WithServer,
+    {
+      step_index: 6,
+      type: 'PLANNER_RESPONSE',
+      content: 'Launching browser subagent to playtest localhost:8765',
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: '"browser"', Role: '"Game Playtester"', Prompt: '"Playtest http://127.0.0.1:8765"' } }]
+    },
+    {
+      step_index: 7,
+      type: 'GENERIC',
+      status: 'DONE',
+      content: 'Created the following subagent:\n{\n  "conversationId": "sub-browser-001"\n}'
+    },
+    { step_index: 8, type: 'PLANNER_RESPONSE', content: '等待浏览器试玩结果返回。' }
+  ];
+
+  const stopWhileSubagentActive = evaluatePersistentStop({
+    conversationId: cid,
+    executionNum: 1,
+    terminationReason: 'NO_TOOL_CALL',
+    fullyIdle: false
+  }, { dataDir, transcriptRecords: waitingForSubagent, now });
+  assert.deepEqual(stopWhileSubagentActive, {}, 'Must sleep cleanly while subagent wakeup is pending');
+  assert.equal(readPersistentSessions(dataDir, { now })[cid].waitingOnAsyncWakeup, true);
+  assert.ok(readPersistentSessions(dataDir, { now })[cid].activeTurnStartedAt > 0);
+
+  // 3. Subagent finishes and reports back; agent inspects screenshot and concludes with no further mutations
+  const afterSubagentDone = [
+    ...waitingForSubagent,
+    {
+      step_index: 9,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      content: '[Message] sender=sub-browser-001 content=Playtest passed 100%.'
+    },
+    {
+      step_index: 10,
+      type: 'PLANNER_RESPONSE',
+      content: 'Reading verified playtest screenshot',
+      tool_calls: [{ name: 'read_file', args: { Path: '"D:\\\\game\\\\shot.png"' } }]
+    },
+    { step_index: 11, type: 'GENERIC', status: 'DONE', content: 'Showing binary file' },
+    { step_index: 12, type: 'PLANNER_RESPONSE', content: '全部实机试玩通过。' }
+  ];
+
+  // Dev server task-4 is STILL running (`fullyIdle: false`), so Stop hook must mark turn complete (`activeTurnStartedAt === 0`)
+  const stopFinal = evaluatePersistentStop({
+    conversationId: cid,
+    executionNum: 1,
+    terminationReason: 'NO_TOOL_CALL',
+    fullyIdle: false
+  }, { dataDir, transcriptRecords: afterSubagentDone, now });
+  assert.deepEqual(stopFinal, {});
+  const finalSession = readPersistentSessions(dataDir, { now })[cid];
+  assert.equal(finalSession.activeTurnStartedAt, 0, 'Completed turn must clear activeTurnStartedAt even when daemon server stays alive');
+  assert.equal(finalSession.waitingOnAsyncWakeup, false);
+}));
+
+test('evaluatePersistentStop ignores unmarked standing server commands and abandoned multi-round background tasks', () => withTempDir(dataDir => {
+  const cid = 'conv-unmarked-server';
+  const now = 1_798_500_100_000;
+  setPersistentSession(dataDir, cid, true, { now });
+
+  // Agent hung a non-daemon probe 5 rounds ago AND started `npx serve -l 8080` without `IsDaemon: true`
+  const steps = [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>搭建前端项目并预览</USER_REQUEST>' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: '"Invoke-WebRequest https://unpkg.com/three"' } }]
+    },
+    { step_index: 2, type: 'GENERIC', status: 'RUNNING', content: 'Tool is running as a background task with task id: conv-unmarked-server/task-2' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_file', args: { Path: '"D:\\\\app\\\\a.js"', Content: '"1"' } }] },
+    { step_index: 4, type: 'GENERIC', status: 'DONE', content: 'Created' },
+    { step_index: 5, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_file', args: { Path: '"D:\\\\app\\\\b.js"', Content: '"2"' } }] },
+    { step_index: 6, type: 'GENERIC', status: 'DONE', content: 'Created' },
+    { step_index: 7, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_file', args: { Path: '"D:\\\\app\\\\c.js"', Content: '"3"' } }] },
+    { step_index: 8, type: 'GENERIC', status: 'DONE', content: 'Created' },
+    {
+      step_index: 9,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [{ name: 'run_command', args: { CommandLine: '"npx serve -l 8080 D:\\\\app"' } }]
+    },
+    { step_index: 10, type: 'GENERIC', status: 'RUNNING', content: 'Tool is running as a background task with task id: conv-unmarked-server/task-10' },
+    { step_index: 11, type: 'PLANNER_RESPONSE', content: '服务已启动。' }
+  ];
+
+  const analysis = analyzePersistentTurn({ transcriptRecords: steps });
+  assert.equal(analysis.hasPendingAsyncWakeup, false, 'Abandoned task-2 and unmarked `npx serve` task-10 must not count as pending wakeups');
+
+  const res = evaluatePersistentStop({
+    conversationId: cid,
+    executionNum: 0,
+    terminationReason: 'NO_TOOL_CALL',
+    fullyIdle: false
+  }, { dataDir, transcriptRecords: steps, now });
+  assert.equal(res.decision, 'continue', 'Must still fire Round-0 audit continuation despite unmarked server & abandoned probe');
+}));
