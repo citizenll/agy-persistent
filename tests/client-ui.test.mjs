@@ -1077,7 +1077,29 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
     h.sandbox.__agyPersistent.sync();
     assert.equal(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), null);
 
-    // 5. Right-click popover exposes `agy-persistent-toggle-prediction` switch
+    // 5. Switching away from an idle conversation before debounce completes aborts its pending Helium fetch (zero wasted quota)
+    h.setStoreState({
+      trajectorySummaries: {
+        summaries: {
+          'conv-fast-a': { status: 1, stepCount: 5 },
+          'conv-fast-b': { status: 1, stepCount: 9 }
+        }
+      }
+    });
+    const cascadesBeforeSwitch = startedCascades.length;
+    h.sandbox.location.pathname = '/c/conv-fast-a';
+    h.convFiber.memoizedProps = { conversationId: 'conv-fast-a' };
+    h.sandbox.__agyPersistent.sync();
+    // 100ms later (before 380ms debounce expires), user clicks conv-fast-b in sidebar
+    await new Promise(r => setTimeout(r, 100));
+    h.sandbox.location.pathname = '/c/conv-fast-b';
+    h.convFiber.memoizedProps = { conversationId: 'conv-fast-b' };
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 520));
+    // Only conv-fast-b should have triggered a Helium prediction call (1 call, not 2!)
+    assert.equal(startedCascades.length - cascadesBeforeSwitch, 1, 'Skipped conversation must be aborted on tab switch without calling Helium');
+
+    // 6. Right-click popover exposes `agy-persistent-toggle-prediction` switch
     const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
     switchBtn.dispatchEvent('contextmenu');
     const predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');

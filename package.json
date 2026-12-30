@@ -1,6 +1,6 @@
 {
   "name": "agy-persistent",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": false,
   "description": "Persistent Mode (∞) and built-in Helium Tab prompt predictions for Antigravity 2.0 — keeps complex tasks running until verified, with direct send, live elapsed timer, and in-app updates.",
   "type": "module",
