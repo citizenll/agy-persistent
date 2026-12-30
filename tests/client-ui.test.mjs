@@ -1137,27 +1137,39 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
     h.setStoreState({
       trajectorySummaries: {
         summaries: {
-          'conv-switch-1': { status: 1, stepCount: 35, lastUserInputStepIndex: 31 },
-          'conv-switch-2': { status: 1, stepCount: 18, lastUserInputStepIndex: 15 }
+          // Simulate unvisited summary where lastUserInputStepIndex is initially undefined!
+          'conv-switch-1': { status: 1, stepCount: 35 },
+          'conv-switch-2': { status: 1, stepCount: 18, lastUserInputStepIndex: 15 },
+          'conv-running': { status: 2, stepCount: 100, notFullyIdle: true }
         }
       }
     });
 
     const beforeRoundtrip = startedCascades.length;
-    // Visit conv-switch-1 first time -> generates 1st prediction
+    // Visit conv-switch-1 first time -> generates 1st prediction (while lastUserInputStepIndex is still undefined)
     liveConvoId = '';
     h.sandbox.location.pathname = '/c/conv-switch-1';
     h.convFiber.memoizedProps = { conversationId: 'conv-switch-1' };
     h.sandbox.__agyPersistent.sync();
-    await new Promise(r => setTimeout(r, 200));
-    // Simulate async hydration of liveState with DIFFERENT totalStepsLength (37 vs summary.stepCount 35)
+    await new Promise(r => setTimeout(r, 480));
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(startedCascades.length - beforeRoundtrip, 1, 'conv-switch-1 generates once');
+    assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-1').visible, true);
+
+    // Now Redux lazily populates lastUserInputStepIndex=31 AND liveState hydrates divergent totalStepsLength=37!
     liveConvoId = 'conv-switch-1';
     liveTotalSteps = 37;
-    h.sandbox.__agyPersistent.sync();
-    await new Promise(r => setTimeout(r, 360));
-    h.sandbox.__agyPersistent.sync();
-    assert.equal(startedCascades.length - beforeRoundtrip, 1, 'conv-switch-1 generates exactly once despite liveState stepCount divergence');
-    assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-1').visible, true);
+    h.setStoreState({
+      trajectorySummaries: {
+        summaries: {
+          'conv-switch-1': { status: 1, stepCount: 35, lastUserInputStepIndex: 31 },
+          'conv-switch-2': { status: 1, stepCount: 18, lastUserInputStepIndex: 15 },
+          'conv-running': { status: 2, stepCount: 100, notFullyIdle: true }
+        }
+      }
+    });
+    await new Promise(r => setTimeout(r, 480));
+    assert.equal(startedCascades.length - beforeRoundtrip, 1, 'Lazy lastUserInputStepIndex & divergent liveState.totalStepsLength must NOT regenerate');
 
     // Switch to conv-switch-2 -> generates 1st prediction for conv-switch-2
     liveConvoId = '';
@@ -1168,7 +1180,26 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
     h.sandbox.__agyPersistent.sync();
     assert.equal(startedCascades.length - beforeRoundtrip, 2, 'conv-switch-2 generates once');
 
-    // Now switch back and forth 4 times: conv-switch-1 (unhydrated -> hydrated) -> conv-switch-2 -> conv-switch-1 -> conv-switch-2
+    // Switch to actively RUNNING conversation (with native Stop button mounted on shared card), then switch back to conv-switch-1
+    // while Stop button momentarily lingers on card for 1 transitional frame: MUST NOT wipe conv-switch-1 cache!
+    const stopBtn = h.doc.createElement('button');
+    stopBtn.setAttribute('aria-label', 'Stop');
+    h.rightGroup.appendChild(stopBtn);
+    liveConvoId = 'conv-running';
+    h.sandbox.location.pathname = '/c/conv-running';
+    h.convFiber.memoizedProps = { conversationId: 'conv-running' };
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-running').visible, false);
+
+    // Transitional frame: route & fiber switched to conv-switch-1, Stop button still in DOM for 1 frame
+    liveConvoId = '';
+    h.sandbox.location.pathname = '/c/conv-switch-1';
+    h.convFiber.memoizedProps = { conversationId: 'conv-switch-1' };
+    h.sandbox.__agyPersistent.sync();
+    stopBtn.remove();
+    h.sandbox.__agyPersistent.sync();
+
+    // Now switch back and forth 4 times: conv-switch-1 -> conv-switch-2 -> conv-switch-1 -> conv-switch-2
     for (let round = 0; round < 2; round++) {
       liveConvoId = ''; // unhydrated at t=0ms on tab click
       h.sandbox.location.pathname = '/c/conv-switch-1';
@@ -1190,7 +1221,7 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
       assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-2').visible, true);
       await new Promise(r => setTimeout(r, 450));
     }
-    assert.equal(startedCascades.length - beforeRoundtrip, 2, 'Switching back and forth between conversations must make ZERO repeat Helium calls');
+    assert.equal(startedCascades.length - beforeRoundtrip, 2, 'Switching back and forth (including via running chat) must make ZERO repeat Helium calls');
 
     // Only when a NEW turn runs on conv-switch-1 (stepCount advances 35 -> 40) should it generate a new prediction
     h.setStoreState({
