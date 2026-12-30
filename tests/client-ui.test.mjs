@@ -1004,14 +1004,33 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
         };
       }
       return {
-        version: '1.1.0',
-        settings: { enabled: true, directSend: true, promptPrediction: true, showElapsedPill: true, language: 'zh-CN' },
+        version: '1.1.4',
+        settings: { enabled: true, directSend: true, promptPrediction: false, showElapsedPill: true, language: 'zh-CN' },
         effectiveLanguage: 'zh-CN',
         sessions: {},
         updateCheck: null,
         updateState: { status: 'idle' }
       };
     });
+
+    // 0. By default (`promptPrediction: false`), ZERO Helium calls run on idle chats and the toggle is unchecked
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 480));
+    assert.equal(startedCascades.length, 0, 'Must NOT call Helium while promptPrediction is off by default');
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    switchBtn.dispatchEvent('contextmenu');
+    let predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');
+    assert.ok(predToggle, 'Right-click popover must include Prompt Prediction toggle');
+    assert.equal(predToggle.getAttribute('aria-checked'), 'false', 'Prompt Prediction toggle must default to false');
+
+    // User explicitly opts in by clicking the Prompt Prediction toggle
+    predToggle.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 20));
+    assert.ok(h.rpcCalls.some(c => c.method === 'settings.set' && c.params?.patch?.promptPrediction === true));
+    // Close popover before testing Escape key on ghost text!
+    for (const fn of h.doc.listeners.get('keydown') || []) {
+      fn({ key: 'Escape' });
+    }
 
     h.sandbox.__agyPersistent.sync();
     // Wait past 380ms idle settle debounce + microtasks
@@ -1238,11 +1257,9 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
     await new Promise(r => setTimeout(r, 520));
     assert.equal(startedCascades.length - beforeRoundtrip, 3, 'Advancing to a new turn invalidates old cache and generates once for the new turn');
 
-    // 7. Right-click popover exposes `agy-persistent-toggle-prediction` switch
-    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    // 7. Right-click popover toggle can also turn Prompt Prediction back OFF cleanly
     switchBtn.dispatchEvent('contextmenu');
-    const predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');
-    assert.ok(predToggle, 'Right-click popover must include Prompt Prediction toggle');
+    predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');
     assert.equal(predToggle.getAttribute('aria-checked'), 'true');
     predToggle.dispatchEvent('click');
     await new Promise(r => setTimeout(r, 20));

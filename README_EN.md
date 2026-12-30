@@ -39,7 +39,7 @@ On larger features, UI work, games, or multi-file refactors, agents often stop a
 - **Auto-Continue & Verification**: Checks whether steps are complete and edits were actually verified before allowing a turn to stop—resuming automatically across tool-call limits, unfinished steps, or unverified UI/code changes, while letting plain Q&A finish in a single turn.
 - **Idle Sleep & Loop Protection**: Sleeps cleanly while waiting on background tasks, subagents, or timers; stops automatically if multiple consecutive turns make no progress or hit the same error repeatedly.
 - **Direct Send by Default (No Queueing)**: While Persistent Mode is enabled on a conversation, sent messages dispatch directly instead of waiting in the queue (can be toggled off on the plugin detail page or via the `∞` right-click menu).
-- **Automatic Prompt Predictions (Built-in Helium · `Tab` to Accept)**: Once a turn finishes, uses Antigravity's built-in `Gemini Helium (Low)` to predict your likely next follow-up and renders it inline when the input box is empty. Press `Tab` (or click `Tab`) to insert, or `Esc` to dismiss—no external API keys, no sidebar clutter, and toggleable anytime.
+- **Automatic Prompt Predictions (Built-in Helium · `Tab` to Accept, Off by Default)**: When enabled, uses Antigravity's built-in `Gemini Helium (Low)` once a turn finishes to predict your likely next follow-up (cached per conversation so tab switches never re-fetch). Press `Tab` in an empty input to insert or `Esc` to dismiss. Disabled by default to avoid unexpected quota usage; enable anytime in Plugin Settings or the `∞` right-click menu.
 - **Plugin Page Settings & In-App Updates**: Configure direct send, prompt predictions, top timer, and auto-updates either from the `Agy Persistent` plugin detail page or by right-clicking `∞`; updates apply live without restarting Antigravity.
 - **Zero Overhead When Off**: The stop hook is only active while at least one conversation has `∞` enabled, adding zero extra process calls to regular chats.
 
@@ -97,7 +97,7 @@ Runtime files live in `~/.gemini/antigravity/plugin_data/agy-persistent/settings
 | :--- | :---: | :--- |
 | `enabled` | `true` | Master enable switch |
 | `directSend` | `true` | Send messages directly without queueing while Persistent Mode is active |
-| `promptPrediction` | `true` | Predict the next prompt with built-in Helium when a turn finishes (`Tab` to accept) |
+| `promptPrediction` | `false` | Predict the next prompt with built-in Helium when a turn finishes (off by default, `Tab` to accept) |
 | `showElapsedPill` | `true` | Show the elapsed timer above the composer while running |
 | `autoCheckUpdates` | `true` | Periodically check GitHub Releases for updates |
 | `autoInstallUpdates` | `true` | Automatically install updates while idle |

@@ -12,6 +12,14 @@ import {
   readPredictionContext,
   savePredictionCacheEntry
 } from '../lib/prompt-prediction.mjs';
+import { DEFAULT_SETTINGS, sanitizeSettings } from '../lib/settings.mjs';
+
+test('promptPrediction defaults to false in DEFAULT_SETTINGS and sanitizeSettings unless explicitly enabled', () => {
+  assert.equal(DEFAULT_SETTINGS.promptPrediction, false);
+  assert.equal(sanitizeSettings({}).promptPrediction, false);
+  assert.equal(sanitizeSettings({ promptPrediction: true }).promptPrediction, true);
+  assert.equal(sanitizeSettings({ promptPrediction: false }).promptPrediction, false);
+});
 
 test('parsePredictionModelOutput parses Codex-style JSON suggestion and filters invalid / assistant-voice / filler outputs', () => {
   assert.equal(
