@@ -1099,7 +1099,115 @@ test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders g
     // Only conv-fast-b should have triggered a Helium prediction call (1 call, not 2!)
     assert.equal(startedCascades.length - cascadesBeforeSwitch, 1, 'Skipped conversation must be aborted on tab switch without calling Helium');
 
-    // 6. Right-click popover exposes `agy-persistent-toggle-prediction` switch
+    // 6. Switching back and forth repeatedly between already-predicted conversations (even when liveState.totalStepsLength != summary.stepCount)
+    // hits the per-conversation cache synchronously with ZERO repeat Helium calls, and persists to host via prediction.save
+    const savedOnDisk = {};
+    for (const c of h.rpcCalls) {
+      if (c.method === 'prediction.save' && c.params?.conversationId && c.params?.entry) {
+        savedOnDisk[c.params.conversationId] = c.params.entry;
+      }
+    }
+    assert.ok(savedOnDisk['conv-fast-b']?.text, 'Generated prediction for conv-fast-b must be persisted via prediction.save');
+
+    // Prepare conv-switch-1 (summary.stepCount=35, while liveState later hydrates totalStepsLength=37!) and conv-switch-2
+    let liveConvoId = '';
+    let liveTotalSteps = 0;
+    const liveContextFiber = {
+      tag: 10,
+      memoizedProps: {
+        value: {
+          cascadeContext: {
+            state: {
+              agentStateProvider: {
+                getState: () => (liveConvoId ? {
+                  conversationId: liveConvoId,
+                  status: 1,
+                  trajectorySlice: { totalStepsLength: liveTotalSteps, stepsInSlice: [] }
+                } : null)
+              }
+            }
+          }
+        }
+      },
+      return: h.convFiber.return,
+      child: h.convFiber
+    };
+    h.convFiber.return = liveContextFiber;
+
+    h.setStoreState({
+      trajectorySummaries: {
+        summaries: {
+          'conv-switch-1': { status: 1, stepCount: 35, lastUserInputStepIndex: 31 },
+          'conv-switch-2': { status: 1, stepCount: 18, lastUserInputStepIndex: 15 }
+        }
+      }
+    });
+
+    const beforeRoundtrip = startedCascades.length;
+    // Visit conv-switch-1 first time -> generates 1st prediction
+    liveConvoId = '';
+    h.sandbox.location.pathname = '/c/conv-switch-1';
+    h.convFiber.memoizedProps = { conversationId: 'conv-switch-1' };
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 200));
+    // Simulate async hydration of liveState with DIFFERENT totalStepsLength (37 vs summary.stepCount 35)
+    liveConvoId = 'conv-switch-1';
+    liveTotalSteps = 37;
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 360));
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(startedCascades.length - beforeRoundtrip, 1, 'conv-switch-1 generates exactly once despite liveState stepCount divergence');
+    assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-1').visible, true);
+
+    // Switch to conv-switch-2 -> generates 1st prediction for conv-switch-2
+    liveConvoId = '';
+    h.sandbox.location.pathname = '/c/conv-switch-2';
+    h.convFiber.memoizedProps = { conversationId: 'conv-switch-2' };
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 520));
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(startedCascades.length - beforeRoundtrip, 2, 'conv-switch-2 generates once');
+
+    // Now switch back and forth 4 times: conv-switch-1 (unhydrated -> hydrated) -> conv-switch-2 -> conv-switch-1 -> conv-switch-2
+    for (let round = 0; round < 2; round++) {
+      liveConvoId = ''; // unhydrated at t=0ms on tab click
+      h.sandbox.location.pathname = '/c/conv-switch-1';
+      h.convFiber.memoizedProps = { conversationId: 'conv-switch-1' };
+      h.sandbox.__agyPersistent.sync();
+      // Must be visible IMMEDIATELY at t=0ms from cache without waiting 380ms!
+      assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-1').visible, true, 'Cached prediction renders synchronously on tab switch');
+      await new Promise(r => setTimeout(r, 150));
+      liveConvoId = 'conv-switch-1';
+      liveTotalSteps = 37; // hydrated with divergent totalStepsLength
+      h.sandbox.__agyPersistent.sync();
+      await new Promise(r => setTimeout(r, 450));
+
+      liveConvoId = 'conv-switch-2';
+      liveTotalSteps = 21;
+      h.sandbox.location.pathname = '/c/conv-switch-2';
+      h.convFiber.memoizedProps = { conversationId: 'conv-switch-2' };
+      h.sandbox.__agyPersistent.sync();
+      assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-switch-2').visible, true);
+      await new Promise(r => setTimeout(r, 450));
+    }
+    assert.equal(startedCascades.length - beforeRoundtrip, 2, 'Switching back and forth between conversations must make ZERO repeat Helium calls');
+
+    // Only when a NEW turn runs on conv-switch-1 (stepCount advances 35 -> 40) should it generate a new prediction
+    h.setStoreState({
+      trajectorySummaries: {
+        summaries: {
+          'conv-switch-1': { status: 1, stepCount: 40, lastUserInputStepIndex: 38 },
+          'conv-switch-2': { status: 1, stepCount: 18, lastUserInputStepIndex: 15 }
+        }
+      }
+    });
+    h.sandbox.location.pathname = '/c/conv-switch-1';
+    h.convFiber.memoizedProps = { conversationId: 'conv-switch-1' };
+    h.sandbox.__agyPersistent.sync();
+    await new Promise(r => setTimeout(r, 520));
+    assert.equal(startedCascades.length - beforeRoundtrip, 3, 'Advancing to a new turn invalidates old cache and generates once for the new turn');
+
+    // 7. Right-click popover exposes `agy-persistent-toggle-prediction` switch
     const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
     switchBtn.dispatchEvent('contextmenu');
     const predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');

@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildPredictionPrompt,
+  deletePredictionCacheEntry,
   extractPredictionTurnsFromTranscriptRecords,
   parsePredictionModelOutput,
-  readPredictionContext
+  readPredictionCache,
+  readPredictionContext,
+  savePredictionCacheEntry
 } from '../lib/prompt-prediction.mjs';
 
 test('parsePredictionModelOutput parses Codex-style JSON suggestion and filters invalid / assistant-voice / filler outputs', () => {
@@ -114,5 +117,39 @@ test('readPredictionContext reads transcript.jsonl from brain directory cleanly'
     assert.match(ctx.prompt, /是否现在发布 v1\.1\.0/);
   } finally {
     rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('readPredictionCache, savePredictionCacheEntry, and deletePredictionCacheEntry persist per-conversation predictions atomically on disk', () => {
+  const tempDataDir = mkdtempSync(join(tmpdir(), 'agy-pred-cache-'));
+  try {
+    assert.deepEqual(readPredictionCache(tempDataDir), {});
+
+    savePredictionCacheEntry(tempDataDir, 'conv-alpha', {
+      turnKey: 'conv-alpha:s:35:u:31',
+      lastStepIndex: 34,
+      text: '帮我把睡眠改成休眠并开启风扇强冷',
+      dismissed: false,
+      updatedAt: 1700000001000
+    });
+    savePredictionCacheEntry(tempDataDir, 'conv-beta', {
+      turnKey: 'conv-beta:s:12:u:10',
+      lastStepIndex: 11,
+      text: '运行单元测试并提交代码',
+      dismissed: true,
+      updatedAt: 1700000002000
+    });
+
+    const loaded = readPredictionCache(tempDataDir);
+    assert.equal(loaded['conv-alpha'].text, '帮我把睡眠改成休眠并开启风扇强冷');
+    assert.equal(loaded['conv-alpha'].turnKey, 'conv-alpha:s:35:u:31');
+    assert.equal(loaded['conv-beta'].dismissed, true);
+
+    assert.equal(deletePredictionCacheEntry(tempDataDir, 'conv-alpha'), true);
+    const afterDelete = readPredictionCache(tempDataDir);
+    assert.equal(afterDelete['conv-alpha'], undefined);
+    assert.equal(afterDelete['conv-beta'].text, '运行单元测试并提交代码');
+  } finally {
+    rmSync(tempDataDir, { recursive: true, force: true });
   }
 });
