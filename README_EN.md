@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" width="80" height="80" alt="Agy Persistent Logo" />
   <h1>Agy Persistent</h1>
-  <p><strong>Persistent Mode Plugin for Antigravity 2.0</strong></p>
-  <p>Adds an <code>∞</code> toggle to the composer so complex coding, testing, and UI tasks keep running and verifying until they are actually finished</p>
+  <p><strong>Persistent Mode &amp; Prompt Predictions for Antigravity 2.0</strong></p>
+  <p>Adds an <code>∞</code> toggle to keep complex tasks running and verified until finished, plus built-in Helium <code>Tab</code> prompt predictions in the composer</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/citizenll/agy-persistent/releases"><img src="https://img.shields.io/github/v/release/citizenll/agy-persistent?label=Release&color=7c3aed" height="20" alt="Release" /></a>
@@ -39,7 +39,8 @@ On larger features, UI work, games, or multi-file refactors, agents often stop a
 - **Auto-Continue & Verification**: Checks whether steps are complete and edits were actually verified before allowing a turn to stop—resuming automatically across tool-call limits, unfinished steps, or unverified UI/code changes, while letting plain Q&A finish in a single turn.
 - **Idle Sleep & Loop Protection**: Sleeps cleanly while waiting on background tasks, subagents, or timers; stops automatically if multiple consecutive turns make no progress or hit the same error repeatedly.
 - **Direct Send by Default (No Queueing)**: While Persistent Mode is enabled on a conversation, sent messages dispatch directly instead of waiting in the queue (can be toggled off on the plugin detail page or via the `∞` right-click menu).
-- **Plugin Page Settings & In-App Updates**: Configure direct send, top timer, and auto-updates either from the `Agy Persistent` plugin detail page or by right-clicking `∞`; updates apply live without restarting Antigravity.
+- **Automatic Prompt Predictions (Built-in Helium · `Tab` to Accept)**: Once a turn finishes, uses Antigravity's built-in `Gemini Helium (Low)` to predict your likely next follow-up and renders it inline when the input box is empty. Press `Tab` (or click `Tab`) to insert, or `Esc` to dismiss—no external API keys, no sidebar clutter, and toggleable anytime.
+- **Plugin Page Settings & In-App Updates**: Configure direct send, prompt predictions, top timer, and auto-updates either from the `Agy Persistent` plugin detail page or by right-clicking `∞`; updates apply live without restarting Antigravity.
 - **Zero Overhead When Off**: The stop hook is only active while at least one conversation has `∞` enabled, adding zero extra process calls to regular chats.
 
 ---
@@ -83,7 +84,8 @@ sh ./install.sh
 | Action | Description |
 | :--- | :--- |
 | **Left-click `∞`** | Toggle Persistent Mode on or off for the current conversation (including unsent new chats) |
-| **Right-click `∞`** | Open settings: toggle the top timer, toggle automatic updates, or check and install updates |
+| **Press `Tab` in empty input** | Insert the predicted follow-up prompt into the composer (`Esc` to dismiss) |
+| **Right-click `∞` / Plugin Page** | Open settings: toggle direct send, prompt predictions, top timer, automatic updates, or check and install updates |
 
 ---
 
@@ -95,6 +97,7 @@ Runtime files live in `~/.gemini/antigravity/plugin_data/agy-persistent/settings
 | :--- | :---: | :--- |
 | `enabled` | `true` | Master enable switch |
 | `directSend` | `true` | Send messages directly without queueing while Persistent Mode is active |
+| `promptPrediction` | `true` | Predict the next prompt with built-in Helium when a turn finishes (`Tab` to accept) |
 | `showElapsedPill` | `true` | Show the elapsed timer above the composer while running |
 | `autoCheckUpdates` | `true` | Periodically check GitHub Releases for updates |
 | `autoInstallUpdates` | `true` | Automatically install updates while idle |

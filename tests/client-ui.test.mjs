@@ -921,3 +921,172 @@ test('preserves draftPersistentMode across optimistic new-chat route & Redux syn
     h.cleanup();
   }
 });
+
+test('idle conversation fetches Gemini Helium (Low) hidden prediction, renders ghost + Tab badge, inserts via Lexical on Tab, and cleans up temp trajectory', async () => {
+  const startedCascades = [];
+  const deletedCascades = [];
+  const insertedTexts = [];
+
+  const h = createHarness({
+    cid: 'conv-predict-1',
+    initialSummary: { status: 1, stepCount: 12 } // IDLE completed turn
+  });
+
+  try {
+    // Mount Lexical contenteditable + native [data-lexical-placeholder="true"] inside composer card
+    const editorWrap = h.doc.createElement('div');
+    const ce = h.doc.createElement('div');
+    ce.setAttribute('contenteditable', 'true');
+    const insertCmd = { type: 'CONTROLLED_TEXT_INSERTION_COMMAND' };
+    ce.__lexicalTextContent = '';
+    ce.__lexicalEditor = {
+      _commands: new Map([[insertCmd, true]]),
+      isComposing: () => false,
+      focus(cb) { if (typeof cb === 'function') cb(); },
+      dispatchCommand(cmd, payload) {
+        if (cmd === insertCmd) {
+          insertedTexts.push(payload);
+          ce.__lexicalTextContent = payload;
+          ce.textContent = payload;
+        }
+      }
+    };
+    const nativePlaceholder = h.doc.createElement('p');
+    nativePlaceholder.setAttribute('data-lexical-placeholder', 'true');
+    nativePlaceholder.textContent = '随时提问，@ 可提及，/ 可执行操作';
+    editorWrap.append(ce, nativePlaceholder);
+    h.card.insertBefore(editorWrap, h.card.firstChild);
+
+    // Wire hidden trajectoryType:23 + listAvailableModels + createAgentStateProviderForConvo + deleteCascadeTrajectory
+    h.service.listAvailableModels = async () => ({
+      models: [
+        { model: 1532, modelId: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)' },
+        { model: 1558, modelId: 'gemini-helium-low', displayName: 'Gemini Helium (Low)' }
+      ]
+    });
+    h.service.startCascade = async payload => {
+      startedCascades.push(payload);
+      return { ok: true };
+    };
+    h.service.createAgentStateProviderForConvo = tempId => ({
+      getState: () => ({
+        conversationId: tempId,
+        status: 1,
+        trajectorySlice: {
+          stepsInSlice: [
+            {
+              step: {
+                case: 'plannerResponse',
+                value: { response: '{"suggestion": "运行完整测试并发布 v1.1.0"}' }
+              }
+            }
+          ]
+        }
+      }),
+      onDidChange: () => ({ dispose() {} }),
+      dispose() {}
+    });
+    h.service.deleteCascadeTrajectory = async tempId => {
+      deletedCascades.push(tempId);
+      return { ok: true };
+    };
+
+    const prevResponder = h.setRpcResponder;
+    prevResponder((method, params) => {
+      if (method === 'prediction.context') {
+        return {
+          ok: true,
+          eligible: true,
+          conversationId: params.conversationId,
+          lastStepIndex: 12,
+          lastUserText: '加进现在的 agy-persistent 插件里',
+          prompt: 'Predict JSON {"suggestion": string | null}'
+        };
+      }
+      return {
+        version: '1.1.0',
+        settings: { enabled: true, directSend: true, promptPrediction: true, showElapsedPill: true, language: 'zh-CN' },
+        effectiveLanguage: 'zh-CN',
+        sessions: {},
+        updateCheck: null,
+        updateState: { status: 'idle' }
+      };
+    });
+
+    h.sandbox.__agyPersistent.sync();
+    // Wait past 380ms idle settle debounce + microtasks
+    await new Promise(r => setTimeout(r, 520));
+    h.sandbox.__agyPersistent.sync();
+
+    // 1. Verify hidden utility trajectory used trajectoryType 23 & Gemini Helium (Low) (1558) with tool calling disabled, and cleaned up!
+    assert.equal(startedCascades.length, 1);
+    assert.equal(startedCascades[0].trajectoryType, 23);
+    const tempId = startedCascades[0].cascadeId;
+    assert.deepEqual(deletedCascades, [tempId], 'Temporary utility trajectory must be deleted immediately');
+    const predSend = h.sentPayloads.find(p => p.cascadeId === tempId);
+    assert.ok(predSend, 'Prediction request should be sent on temp utility trajectory');
+    assert.equal(predSend.cascadeConfig.plannerConfig.planModel, 1558);
+    assert.equal(predSend.cascadeConfig.plannerConfig.toolConfig.forceDisableToolCalling, true);
+
+    // 2. Verify ghost overlay + Tab badge rendered and native placeholder suppressed via data-agy-prediction-active="true"
+    const ghost = h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]');
+    const badge = h.doc.querySelector('[data-testid="agy-persistent-prediction-badge"]');
+    assert.ok(ghost, 'Prediction ghost text must mount');
+    assert.ok(badge, 'Prediction Tab badge must mount');
+    assert.equal(badge.textContent, 'Tab');
+    assert.equal(ghost.textContent, '运行完整测试并发布 v1.1.0');
+    assert.equal(editorWrap.getAttribute('data-agy-prediction-active'), 'true');
+    assert.equal(h.sandbox.__agyPersistent.getPredictionState('conv-predict-1').visible, true);
+
+    // 2b. IME compositionstart hides ghost immediately even before DOM textContent changes, and empty compositionend restores it
+    for (const fn of h.doc.listeners.get('compositionstart') || []) {
+      fn({ target: ce });
+    }
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), null);
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), null, 'Must remain hidden throughout IME composition');
+    for (const fn of h.doc.listeners.get('compositionend') || []) {
+      fn({ target: ce });
+    }
+    await new Promise(r => setTimeout(r, 30));
+    assert.ok(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), 'Canceling IME composition with empty input restores cached ghost');
+
+    // 3. Press Tab on focused contenteditable -> inserts suggestion via Lexical CONTROLLED_TEXT_INSERTION_COMMAND and clears ghost!
+    let tabPrevented = false;
+    for (const fn of h.doc.listeners.get('keydown') || []) {
+      fn({
+        key: 'Tab',
+        target: ce,
+        shiftKey: false,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        isComposing: false,
+        preventDefault() { tabPrevented = true; },
+        stopPropagation() {}
+      });
+    }
+    assert.equal(tabPrevented, true, 'Tab keydown must be intercepted when accepting ghost suggestion');
+    assert.deepEqual(insertedTexts, ['运行完整测试并发布 v1.1.0']);
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), null);
+    assert.equal(editorWrap.getAttribute('data-agy-prediction-active'), null);
+
+    // 4. Even if user clears input on the same turn, accepted suggestion does NOT naggingly reappear
+    ce.__lexicalTextContent = '';
+    ce.textContent = '';
+    h.sandbox.__agyPersistent.sync();
+    assert.equal(h.doc.querySelector('[data-testid="agy-persistent-prediction-ghost"]'), null);
+
+    // 5. Right-click popover exposes `agy-persistent-toggle-prediction` switch
+    const switchBtn = h.doc.querySelector('[data-testid="agy-persistent-switch-btn"]');
+    switchBtn.dispatchEvent('contextmenu');
+    const predToggle = h.doc.querySelector('[data-testid="agy-persistent-toggle-prediction"]');
+    assert.ok(predToggle, 'Right-click popover must include Prompt Prediction toggle');
+    assert.equal(predToggle.getAttribute('aria-checked'), 'true');
+    predToggle.dispatchEvent('click');
+    await new Promise(r => setTimeout(r, 20));
+    assert.ok(h.rpcCalls.some(c => c.method === 'settings.set' && c.params?.patch?.promptPrediction === false));
+  } finally {
+    h.cleanup();
+  }
+});
